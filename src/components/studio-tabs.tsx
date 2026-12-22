@@ -27,6 +27,7 @@ import type {
   BackgroundSettings,
   ConnectorConfig,
   CreatorSuggestion,
+  DiscountCode,
   DisplayAnimation,
   ExtendedProfileData,
   LinkItem,
@@ -264,14 +265,21 @@ export function BackgroundBlendControl({
 export function ShopTab({
   items,
   orders,
+  discounts,
   onChangeItems,
+  onChangeDiscounts,
   notify,
 }: {
   items: ShopItem[];
   orders: ShopOrder[];
+  discounts: DiscountCode[];
   onChangeItems: (next: ShopItem[]) => void;
+  onChangeDiscounts: (next: DiscountCode[]) => void;
   notify: NotifyFn;
 }) {
+  const [subTab, setSubTab] = useState<"products" | "orders" | "discounts">("products");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "hidden">("all");
   const [showAdd, setShowAdd] = useState(items.length === 0);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -281,6 +289,22 @@ export function ShopTab({
   const [checkoutUrl, setCheckoutUrl] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const imgRef = useRef<HTMLInputElement | null>(null);
+
+  // Discount creation
+  const [dCode, setDCode] = useState("");
+  const [dType, setDType] = useState<"percent" | "fixed">("percent");
+  const [dValue, setDValue] = useState("15");
+
+  const filteredItems = items.filter((item) => {
+    const matchesQuery =
+      !searchQuery.trim() ||
+      item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      item.category.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesStatus =
+      statusFilter === "all" ||
+      (statusFilter === "active" ? item.isActive : !item.isActive);
+    return matchesQuery && matchesStatus;
+  });
 
   const totalRevenue = orders.reduce((sum, o) => sum + o.amount, 0);
   const activeProducts = items.filter((i) => i.isActive).length;
@@ -341,19 +365,22 @@ export function ShopTab({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl font-semibold tracking-tight">
-            Creator shop
+          <h1 className="font-serif text-2xl font-semibold tracking-tight text-[#1E2330]">
+            Earn & creator shop
           </h1>
           <p className="text-sm text-[#615A50]">
-            Sell digital goods, bookings, or merch right from your profile.
+            Sell digital goods, bookings, or merch right from your Linkleaf.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setShowAdd((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[#1D3C2E] px-4 py-2 text-sm font-medium text-white hover:bg-[#27513E]"
+          onClick={() => {
+            setSubTab("products");
+            setShowAdd((v) => !v);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#1E2330] px-4 py-2 text-sm font-medium text-white hover:bg-[#31384A]"
         >
-          {showAdd ? (
+          {showAdd && subTab === "products" ? (
             <>
               <X className="h-4 w-4" />
               Cancel
@@ -361,10 +388,28 @@ export function ShopTab({
           ) : (
             <>
               <Plus className="h-4 w-4" />
-              Add product
+              Create product
             </>
           )}
         </button>
+      </div>
+
+      {/* Segmented pill switcher: Products | Orders | Discounts */}
+      <div className="grid grid-cols-3 rounded-full bg-[#EAE9E4] p-1">
+        {(["products", "orders", "discounts"] as const).map((tabId) => (
+          <button
+            key={tabId}
+            type="button"
+            onClick={() => setSubTab(tabId)}
+            className={`rounded-full px-3 py-2 text-xs font-semibold capitalize transition-all ${
+              subTab === tabId
+                ? "bg-white text-[#1E2330] shadow-xs"
+                : "text-[#5A5F6D] hover:text-[#1E2330]"
+            }`}
+          >
+            {tabId}
+          </button>
+        ))}
       </div>
 
       {/* Compact shop metrics */}
@@ -396,7 +441,33 @@ export function ShopTab({
         </div>
       </div>
 
-      {showAdd && (
+      {subTab === "products" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search products…"
+            className="min-w-[160px] flex-1 rounded-full border border-[#E5DDD0] bg-white px-4 py-2 text-xs focus:border-[#1E2330] focus:outline-none"
+          />
+          {(["all", "active", "hidden"] as const).map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setStatusFilter(status)}
+              className={`rounded-full border px-3.5 py-2 text-xs font-medium capitalize ${
+                statusFilter === status
+                  ? "border-[#1E2330] bg-[#1E2330] text-white"
+                  : "border-[#E5DDD0] bg-white text-[#5A5F6D]"
+              }`}
+            >
+              {status}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {subTab === "products" && showAdd && (
         <form
           onSubmit={handleAdd}
           className="rounded-3xl border border-[#DFD6C7] bg-white p-6 shadow-xs"
@@ -527,9 +598,9 @@ export function ShopTab({
         </form>
       )}
 
-      {items.length > 0 && (
+      {subTab === "products" && filteredItems.length > 0 && (
         <div className="grid gap-3.5 sm:grid-cols-2">
-          {items.map((item) => (
+          {filteredItems.map((item) => (
             <div
               key={item.id}
               className={`overflow-hidden rounded-2xl border bg-white shadow-xs transition-opacity ${
@@ -602,29 +673,131 @@ export function ShopTab({
         </div>
       )}
 
-      {orders.length > 0 && (
+      {subTab === "orders" && (
         <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
-          <h2 className="text-sm font-semibold text-[#1D1B18]">Recent orders</h2>
-          <div className="mt-4 divide-y divide-[#EFEAE0]">
-            {orders.slice(0, 8).map((order) => (
-              <div
-                key={order.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
-              >
-                <div>
-                  <div className="font-semibold text-[#1D1B18]">
-                    {order.itemTitle} — {order.buyerName}
+          <h2 className="text-sm font-semibold text-[#1E2330]">
+            Orders ({orders.length})
+          </h2>
+          {orders.length === 0 ? (
+            <p className="mt-3 text-xs text-[#6B6358]">
+              No orders yet. Orders placed from your Linkleaf shop appear here.
+            </p>
+          ) : (
+            <div className="mt-4 divide-y divide-[#EFEAE0]">
+              {orders.map((order) => (
+                <div
+                  key={order.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
+                >
+                  <div>
+                    <div className="font-semibold text-[#1E2330]">
+                      {order.itemTitle} — {order.buyerName}
+                    </div>
+                    <div className="text-[#7A7165]">
+                      {order.buyerEmail} · {order.createdAt.slice(0, 10)}
+                      {order.note ? ` · ${order.note}` : ""}
+                    </div>
                   </div>
-                  <div className="text-[#7A7165]">
-                    {order.buyerEmail} · {order.createdAt.slice(0, 10)}
-                  </div>
+                  <span className="font-mono font-semibold text-[#1D3C2E]">
+                    {formatMoney(order.amount, order.currency)}
+                  </span>
                 </div>
-                <span className="font-mono font-semibold text-[#1D3C2E]">
-                  {formatMoney(order.amount, order.currency)}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {subTab === "discounts" && (
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = dCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+              if (!clean) {
+                notify("Enter a discount code.", "error");
+                return;
+              }
+              onChangeDiscounts([
+                {
+                  id: generateId("disc"),
+                  code: clean,
+                  type: dType,
+                  value: Math.max(1, Number(dValue) || 10),
+                  maxUses: null,
+                  usedCount: 0,
+                  isActive: true,
+                  createdAt: new Date().toISOString(),
+                },
+                ...discounts,
+              ]);
+              setDCode("");
+              notify(`Discount ${clean} created`);
+            }}
+            className="rounded-3xl border border-[#DFD6C7] bg-white p-5 shadow-xs"
+          >
+            <div className="grid gap-3 sm:grid-cols-[1.2fr_120px_100px_auto]">
+              <input
+                type="text"
+                required
+                value={dCode}
+                onChange={(e) => setDCode(e.target.value.toUpperCase())}
+                placeholder="CODE (e.g. LAUNCH20)"
+                className="rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3.5 py-2 font-mono text-xs uppercase focus:border-[#1E2330] focus:bg-white focus:outline-none"
+              />
+              <select
+                value={dType}
+                onChange={(e) => setDType(e.target.value as "percent" | "fixed")}
+                className="rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-2.5 py-2 text-xs focus:border-[#1E2330] focus:bg-white focus:outline-none"
+              >
+                <option value="percent">% off</option>
+                <option value="fixed">$ off</option>
+              </select>
+              <input
+                type="number"
+                min={1}
+                value={dValue}
+                onChange={(e) => setDValue(e.target.value)}
+                className="rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3 py-2 text-sm focus:border-[#1E2330] focus:bg-white focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-full bg-[#1E2330] px-4 py-2 text-xs font-semibold text-white hover:bg-[#31384A]"
+              >
+                Add code
+              </button>
+            </div>
+          </form>
+
+          {discounts.length > 0 && (
+            <div className="space-y-2.5">
+              {discounts.map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#E5DDD0] bg-white p-4 shadow-xs text-xs"
+                >
+                  <div>
+                    <span className="rounded-full bg-[#D2E823] px-2.5 py-0.5 font-mono font-semibold text-[#1E2330]">
+                      {d.code}
+                    </span>
+                    <span className="ml-2 text-[#5A5F6D]">
+                      {d.type === "percent" ? `${d.value}% off` : `$${d.value} off`} ·{" "}
+                      {d.usedCount} used
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeDiscounts(discounts.filter((x) => x.id !== d.id))
+                    }
+                    className="rounded-full p-1.5 text-[#8C6D68] hover:bg-red-50 hover:text-red-700"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

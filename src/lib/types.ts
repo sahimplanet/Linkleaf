@@ -37,6 +37,8 @@ export type SocialPlatform =
   | "email"
   | "threads";
 
+export type CeoRelation = "of" | "in" | "at";
+
 export interface Profile {
   id: string;
   username: string;
@@ -47,6 +49,12 @@ export interface Profile {
   theme: ThemeId;
   button_style: ButtonStyle;
   verified: boolean;
+  ceo_tag_enabled?: boolean;
+  ceo_title?: string;
+  ceo_relation?: CeoRelation;
+  ceo_company?: string;
+  verification_requested?: boolean;
+  verification_note?: string;
   created_at: string;
   updated_at: string;
 }
@@ -180,12 +188,87 @@ export interface VisualizationPrefs {
   metric: "clicks" | "revenue";
 }
 
+export interface DiscountCode {
+  id: string;
+  code: string;
+  type: "percent" | "fixed";
+  value: number;
+  maxUses: number | null;
+  usedCount: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CreatorMessage {
+  id: string;
+  senderName: string;
+  senderEmail: string;
+  subject: string;
+  body: string;
+  isRead: boolean;
+  isSpotlight: boolean;
+  createdAt: string;
+}
+
+export interface BroadcastItem {
+  id: string;
+  title: string;
+  body: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  status: "draft" | "published";
+  createdAt: string;
+}
+
+export interface AudienceContact {
+  id: string;
+  name: string;
+  email: string;
+  source: string;
+  tag: string;
+  createdAt: string;
+}
+
+export interface ScheduledPost {
+  id: string;
+  platform: "instagram" | "tiktok" | "youtube" | "x" | "linkedin";
+  caption: string;
+  scheduledDate: string;
+  status: "draft" | "scheduled" | "posted";
+  createdAt: string;
+}
+
+export interface AutoReplyRule {
+  id: string;
+  platform: "instagram" | "tiktok" | "x";
+  keyword: string;
+  replyText: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface CeoTagMeta {
+  enabled: boolean;
+  title: string;
+  relation: CeoRelation;
+  company: string;
+  verificationRequested: boolean;
+  verificationNote: string;
+}
+
 export interface ExtendedProfileData {
   background: BackgroundSettings;
   themeOverrides: ThemeOverrides;
   settings: ProfileSettings;
   shopItems: ShopItem[];
   orders: ShopOrder[];
+  discounts: DiscountCode[];
+  messages: CreatorMessage[];
+  broadcasts: BroadcastItem[];
+  audience: AudienceContact[];
+  scheduledPosts: ScheduledPost[];
+  autoReplies: AutoReplyRule[];
+  ceoTag: CeoTagMeta;
   suggestions: CreatorSuggestion[];
   connectors: ConnectorConfig[];
   vizPrefs: VisualizationPrefs;

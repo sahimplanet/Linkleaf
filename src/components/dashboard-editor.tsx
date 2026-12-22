@@ -16,6 +16,7 @@ import {
   Link2,
   Loader2,
   LogOut,
+  MessageSquare,
   MousePointerClick,
   Palette,
   Pencil,
@@ -31,11 +32,14 @@ import {
   Sparkles,
   Trash2,
   User,
+  Wrench,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type {
   ButtonStyle,
+  CeoTagMeta,
+  CreatorMessage,
   DisplayAnimation,
   ExtendedProfileData,
   LinkClickPoint,
@@ -86,12 +90,15 @@ import {
   ShopTab,
   SuggestionsTab,
 } from "./studio-tabs";
+import { CeoTagCard, MessagesTab, ToolsTab } from "./creator-hub-tabs";
 
 type TabId =
   | "links"
   | "profile"
   | "appearance"
   | "shop"
+  | "messages"
+  | "tools"
   | "suggestions"
   | "connectors"
   | "analytics"
@@ -697,6 +704,40 @@ export function DashboardEditor({
     }
   };
 
+  const handleSaveCeoTag = async (nextTag: CeoTagMeta) => {
+    setProfile((prev) => ({
+      ...prev,
+      ceo_tag_enabled: nextTag.enabled,
+      ceo_title: nextTag.title,
+      ceo_relation: nextTag.relation,
+      ceo_company: nextTag.company,
+      verification_requested: nextTag.verificationRequested,
+      verification_note: nextTag.verificationNote,
+    }));
+    if (!supabase) return;
+    // Never send `verified` in client update; DB trigger + RLS enforce DB-only verification.
+    const { error } = await supabase
+      .from("profiles")
+      .update({
+        ceo_tag_enabled: nextTag.enabled,
+        ceo_title: nextTag.title,
+        ceo_relation: nextTag.relation,
+        ceo_company: nextTag.company,
+        verification_requested: nextTag.verificationRequested,
+        verification_note: nextTag.verificationNote,
+      })
+      .eq("id", profile.id);
+    if (error) {
+      // Columns may not be migrated yet in older Supabase instances; local copy stays saved.
+      notify("Saved locally — apply migration 0003 for cloud sync.");
+    }
+  };
+
+  const handleMessageSent = (msg: CreatorMessage) => {
+    setExtData((prev) => ({ ...prev, messages: [msg, ...prev.messages] }));
+    notify("New message received in your inbox");
+  };
+
   const handleOrderCreated = (order: ShopOrder) => {
     setExtData((prev) => ({
       ...prev,
@@ -827,7 +868,9 @@ export function DashboardEditor({
                 { id: "links", label: "Links", icon: Link2 },
                 { id: "profile", label: "Profile", icon: User },
                 { id: "appearance", label: "Appearance", icon: Palette },
-                { id: "shop", label: "Shop", icon: ShoppingBag },
+                { id: "shop", label: "Earn", icon: ShoppingBag },
+                { id: "messages", label: "Messages", icon: MessageSquare },
+                { id: "tools", label: "Tools", icon: Wrench },
                 { id: "suggestions", label: "Apps", icon: Sparkles },
                 { id: "connectors", label: "Connectors", icon: Plug },
                 { id: "analytics", label: "Analytics", icon: BarChart3 },
@@ -1390,6 +1433,16 @@ export function DashboardEditor({
                 </div>
               </form>
 
+              <CeoTagCard
+                ceoTag={extData.ceoTag}
+                verifiedFromDb={profile.verified === true}
+                username={profile.username}
+                supabaseConfigured={supabaseConfigured}
+                onChange={(ceoTag) => setExtData((prev) => ({ ...prev, ceoTag }))}
+                onSaveToDb={handleSaveCeoTag}
+                notify={notify}
+              />
+
               <BackgroundBlendControl
                 background={extData.background}
                 onChange={(background) => setExtData((prev) => ({ ...prev, background }))}
@@ -1637,14 +1690,54 @@ export function DashboardEditor({
             </div>
           )}
 
-          {/* SHOP TAB */}
+          {/* SHOP / EARN TAB */}
           {tab === "shop" && (
             <ShopTab
               items={extData.shopItems}
               orders={extData.orders}
+              discounts={extData.discounts}
               onChangeItems={(shopItems) =>
                 setExtData((prev) => ({ ...prev, shopItems }))
               }
+              onChangeDiscounts={(discounts) =>
+                setExtData((prev) => ({ ...prev, discounts }))
+              }
+              notify={notify}
+            />
+          )}
+
+          {/* MESSAGES TAB */}
+          {tab === "messages" && (
+            <MessagesTab
+              messages={extData.messages}
+              broadcasts={extData.broadcasts}
+              onChangeMessages={(messages) =>
+                setExtData((prev) => ({ ...prev, messages }))
+              }
+              onChangeBroadcasts={(broadcasts) =>
+                setExtData((prev) => ({ ...prev, broadcasts }))
+              }
+              notify={notify}
+            />
+          )}
+
+          {/* CREATOR TOOLS TAB */}
+          {tab === "tools" && (
+            <ToolsTab
+              audience={extData.audience}
+              scheduledPosts={extData.scheduledPosts}
+              autoReplies={extData.autoReplies}
+              onChangeAudience={(audience) =>
+                setExtData((prev) => ({ ...prev, audience }))
+              }
+              onChangePosts={(scheduledPosts) =>
+                setExtData((prev) => ({ ...prev, scheduledPosts }))
+              }
+              onChangeReplies={(autoReplies) =>
+                setExtData((prev) => ({ ...prev, autoReplies }))
+              }
+              username={profile.username}
+              verifiedFromDb={profile.verified === true}
               notify={notify}
             />
           )}
@@ -1878,8 +1971,12 @@ export function DashboardEditor({
                   settings={extData.settings}
                   shopItems={extData.shopItems}
                   suggestions={extData.suggestions}
+                  ceoTag={extData.ceoTag}
+                  broadcasts={extData.broadcasts}
+                  discounts={extData.discounts}
                   animationKey={animationKey}
                   onOrderCreated={handleOrderCreated}
+                  onMessageSent={handleMessageSent}
                 />
               </div>
             </div>
@@ -1897,8 +1994,12 @@ export function DashboardEditor({
                 settings={extData.settings}
                 shopItems={extData.shopItems}
                 suggestions={extData.suggestions}
+                ceoTag={extData.ceoTag}
+                broadcasts={extData.broadcasts}
+                discounts={extData.discounts}
                 animationKey={animationKey}
                 onOrderCreated={handleOrderCreated}
+                onMessageSent={handleMessageSent}
               />
             </div>
           )}
@@ -1926,8 +2027,12 @@ export function DashboardEditor({
                   settings={extData.settings}
                   shopItems={extData.shopItems}
                   suggestions={extData.suggestions}
+                  ceoTag={extData.ceoTag}
+                  broadcasts={extData.broadcasts}
+                  discounts={extData.discounts}
                   animationKey={animationKey}
                   onOrderCreated={handleOrderCreated}
+                  onMessageSent={handleMessageSent}
                 />
               </div>
             </div>
@@ -1945,8 +2050,12 @@ export function DashboardEditor({
                 settings={extData.settings}
                 shopItems={extData.shopItems}
                 suggestions={extData.suggestions}
+                ceoTag={extData.ceoTag}
+                broadcasts={extData.broadcasts}
+                discounts={extData.discounts}
                 animationKey={animationKey}
                 onOrderCreated={handleOrderCreated}
+                onMessageSent={handleMessageSent}
               />
             </div>
           )}

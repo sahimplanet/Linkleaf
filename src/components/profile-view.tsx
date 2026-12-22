@@ -6,9 +6,12 @@ import {
   AlertTriangle,
   ArrowUpRight,
   BadgeCheck,
+  Building2,
   CheckCircle2,
   Eye,
   MapPin,
+  Megaphone,
+  Send,
   Share2,
   ShoppingBag,
   Sparkles,
@@ -16,7 +19,11 @@ import {
 } from "lucide-react";
 import type {
   BackgroundSettings,
+  BroadcastItem,
+  CeoTagMeta,
+  CreatorMessage,
   CreatorSuggestion,
+  DiscountCode,
   DisplayAnimation,
   LinkItem,
   Profile,
@@ -53,12 +60,17 @@ interface ProfileViewProps {
   settings?: Partial<ProfileSettings>;
   shopItems?: ShopItem[];
   suggestions?: CreatorSuggestion[];
+  ceoTag?: CeoTagMeta;
+  broadcasts?: BroadcastItem[];
+  discounts?: DiscountCode[];
   /** Increment to replay entrance animations */
   animationKey?: number;
   /** Callback when a visitor submits a quick-buy order */
   onOrderCreated?: (order: ShopOrder) => void;
   /** Callback when a visitor clicks a suggestion */
   onSuggestionClick?: (id: string) => void;
+  /** Callback when a visitor sends a message */
+  onMessageSent?: (msg: CreatorMessage) => void;
 }
 
 export function ProfileView({
@@ -72,9 +84,13 @@ export function ProfileView({
   settings,
   shopItems,
   suggestions,
+  ceoTag,
+  broadcasts,
+  discounts,
   animationKey = 0,
   onOrderCreated,
   onSuggestionClick,
+  onMessageSent,
 }: ProfileViewProps) {
   const [shareOpen, setShareOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<"links" | "shop" | "apps">("links");
@@ -83,8 +99,14 @@ export function ProfileView({
   const [buyerName, setBuyerName] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
   const [buyerNote, setBuyerNote] = useState("");
+  const [couponInput, setCouponInput] = useState("");
   const [orderDone, setOrderDone] = useState(false);
   const [warningAccepted, setWarningAccepted] = useState(false);
+  const [msgOpen, setMsgOpen] = useState(false);
+  const [msgName, setMsgName] = useState("");
+  const [msgEmail, setMsgEmail] = useState("");
+  const [msgBody, setMsgBody] = useState("");
+  const [msgSent, setMsgSent] = useState(false);
 
   // Hydrate persisted extended customizations on standalone public profile pages
   const [storedExt, setStoredExt] = useState<ReturnType<typeof loadExtendedData> | null>(
@@ -134,6 +156,29 @@ export function ProfileView({
   const activeSuggestions = (suggestions ?? storedExt?.suggestions ?? []).filter(
     (item) => item.isActive
   );
+  const publishedBroadcasts = (broadcasts ?? storedExt?.broadcasts ?? []).filter(
+    (b) => b.status === "published"
+  );
+  const activeDiscounts = (discounts ?? storedExt?.discounts ?? []).filter(
+    (d) => d.isActive
+  );
+
+  // Authoritative CEO tag (DB columns win when present, otherwise extended local tag)
+  const effectiveCeoTag: CeoTagMeta = ceoTag ?? {
+    enabled: Boolean(profile.ceo_tag_enabled ?? storedExt?.ceoTag.enabled),
+    title: profile.ceo_title || storedExt?.ceoTag.title || "CEO",
+    relation: profile.ceo_relation || storedExt?.ceoTag.relation || "of",
+    company: profile.ceo_company || storedExt?.ceoTag.company || "",
+    verificationRequested: Boolean(
+      profile.verification_requested ?? storedExt?.ceoTag.verificationRequested
+    ),
+    verificationNote:
+      profile.verification_note || storedExt?.ceoTag.verificationNote || "",
+  };
+  const showCeoTag =
+    effectiveCeoTag.enabled && effectiveCeoTag.company.trim().length > 0;
+  // Strictly database-driven verification check
+  const isVerified = profile.verified === true;
 
   const baseTheme = getTheme(profile.theme);
   const theme = {
@@ -196,6 +241,22 @@ export function ProfileView({
     }
   };
 
+  const appliedDiscount = selectedProduct
+    ? activeDiscounts.find(
+        (d) => d.code.toLowerCase() === couponInput.trim().toLowerCase()
+      )
+    : undefined;
+  const computedTotal = selectedProduct
+    ? Math.max(
+        0,
+        appliedDiscount
+          ? appliedDiscount.type === "percent"
+            ? selectedProduct.price * (1 - appliedDiscount.value / 100)
+            : selectedProduct.price - appliedDiscount.value
+          : selectedProduct.price
+      )
+    : 0;
+
   const handleSubmitOrder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProduct || !buyerName.trim() || !buyerEmail.trim()) return;
@@ -206,9 +267,14 @@ export function ProfileView({
       itemTitle: selectedProduct.title,
       buyerName: buyerName.trim(),
       buyerEmail: buyerEmail.trim(),
-      amount: selectedProduct.price,
+      amount: Number(computedTotal.toFixed(2)),
       currency: selectedProduct.currency,
-      note: buyerNote.trim(),
+      note: [
+        appliedDiscount ? `Coupon: ${appliedDiscount.code}` : "",
+        buyerNote.trim(),
+      ]
+        .filter(Boolean)
+        .join(" · "),
       createdAt: new Date().toISOString(),
     };
 
@@ -224,6 +290,13 @@ export function ProfileView({
             ? { ...it, salesCount: it.salesCount + 1 }
             : it
         ),
+        discounts: appliedDiscount
+          ? current.discounts.map((d) =>
+              d.id === appliedDiscount.id
+                ? { ...d, usedCount: d.usedCount + 1 }
+                : d
+            )
+          : current.discounts,
       };
       saveExtendedData(profile.username, updated);
       setStoredExt(updated);
@@ -233,6 +306,34 @@ export function ProfileView({
     setBuyerName("");
     setBuyerEmail("");
     setBuyerNote("");
+    setCouponInput("");
+  };
+
+  const handleSendMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!msgName.trim() || !msgEmail.trim() || !msgBody.trim()) return;
+    const message: CreatorMessage = {
+      id: generateId("msg"),
+      senderName: msgName.trim(),
+      senderEmail: msgEmail.trim(),
+      subject: `Message from ${msgName.trim()}`,
+      body: msgBody.trim(),
+      isRead: false,
+      isSpotlight: false,
+      createdAt: new Date().toISOString(),
+    };
+    if (onMessageSent) {
+      onMessageSent(message);
+    } else if (typeof window !== "undefined") {
+      const current = loadExtendedData(profile.username, profile);
+      const updated = { ...current, messages: [message, ...current.messages] };
+      saveExtendedData(profile.username, updated);
+      setStoredExt(updated);
+    }
+    setMsgSent(true);
+    setMsgName("");
+    setMsgEmail("");
+    setMsgBody("");
   };
 
   const resolvedShareUrl =
@@ -315,8 +416,27 @@ export function ProfileView({
             : "relative z-10 mx-auto w-full max-w-[560px]"
         }
       >
-        {/* Top share button */}
-        <div className="mb-4 flex items-center justify-end">
+        {/* Top bar: message & share */}
+        <div className="mb-4 flex items-center justify-end gap-2">
+          {!preview && (
+            <button
+              type="button"
+              onClick={() => {
+                setMsgSent(false);
+                setMsgOpen(true);
+              }}
+              aria-label={`Message ${displayName}`}
+              title={`Message ${displayName}`}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-sm transition-transform hover:scale-105 active:scale-95"
+              style={{
+                backgroundColor: theme.badgeBg,
+                borderColor: theme.cardBorder,
+                color: theme.textPrimary,
+              }}
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          )}
           {!preview ? (
             <button
               type="button"
@@ -385,12 +505,17 @@ export function ProfileView({
             >
               {displayName}
             </h1>
-            {profile.verified && (
-              <BadgeCheck
-                className="h-5 w-5 shrink-0"
-                style={{ color: theme.accentSwatch }}
+            {isVerified && (
+              <span
+                title="Verified profile"
                 aria-label="Verified profile"
-              />
+                className="inline-flex items-center"
+              >
+                <BadgeCheck
+                  className="h-5 w-5 shrink-0"
+                  style={{ color: "#1D9BF0" }}
+                />
+              </span>
             )}
           </div>
 
@@ -400,6 +525,30 @@ export function ProfileView({
           >
             @{profile.username}
           </p>
+
+          {showCeoTag && (
+            <div
+              className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold backdrop-blur-xs"
+              style={{
+                backgroundColor: isVerified ? "#EFF8FF" : theme.badgeBg,
+                borderColor: isVerified ? "#B6DDFB" : theme.cardBorder,
+                color: isVerified ? "#0F4C75" : theme.textPrimary,
+              }}
+            >
+              <Building2 className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {effectiveCeoTag.title.trim() || "CEO"} {effectiveCeoTag.relation}{" "}
+                {effectiveCeoTag.company.trim()}
+              </span>
+              {isVerified && (
+                <BadgeCheck
+                  className="h-3.5 w-3.5 shrink-0"
+                  style={{ color: "#1D9BF0" }}
+                  aria-label="Verified CEO"
+                />
+              )}
+            </div>
+          )}
 
           {profile.location?.trim() && (
             <span
@@ -456,6 +605,51 @@ export function ProfileView({
             </div>
           )}
         </header>
+
+        {/* Latest published creator broadcast */}
+        {publishedBroadcasts.length > 0 && (
+          <div
+            className="mt-5 rounded-2xl border p-3.5 text-left backdrop-blur-sm"
+            style={{
+              backgroundColor: resolvedCardBg,
+              borderColor: theme.cardBorder,
+              color: theme.textPrimary,
+            }}
+          >
+            <div className="flex items-start gap-2.5">
+              <span
+                className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
+                style={{ backgroundColor: "#E9C0E9", color: "#1E2330" }}
+              >
+                <Megaphone className="h-3.5 w-3.5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold">
+                  {publishedBroadcasts[0].title}
+                </div>
+                <p
+                  className="mt-0.5 text-[11px] leading-relaxed"
+                  style={{ color: theme.cardSubtext }}
+                >
+                  {publishedBroadcasts[0].body}
+                </p>
+                {publishedBroadcasts[0].ctaUrl && (
+                  <a
+                    href={publishedBroadcasts[0].ctaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={preview ? (e) => e.preventDefault() : undefined}
+                    className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2"
+                    style={{ color: theme.accentSwatch }}
+                  >
+                    {publishedBroadcasts[0].ctaLabel || "Learn more"}
+                    <ArrowUpRight className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Optional section switcher when creator has Shop or App Suggestions */}
         {hasMultipleSections && (
@@ -924,12 +1118,115 @@ export function ProfileView({
                   placeholder="Optional note or quantity"
                   className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2 text-sm focus:border-[#1D3C2E] focus:outline-none"
                 />
+                {activeDiscounts.length > 0 && (
+                  <div>
+                    <input
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Discount code (optional)"
+                      className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2 font-mono text-xs uppercase focus:border-[#1D3C2E] focus:outline-none"
+                    />
+                    {appliedDiscount && (
+                      <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                        Applied {appliedDiscount.code} (
+                        {appliedDiscount.type === "percent"
+                          ? `${appliedDiscount.value}% off`
+                          : `${formatMoney(appliedDiscount.value, selectedProduct.currency)} off`}
+                        )
+                      </p>
+                    )}
+                  </div>
+                )}
                 <button
                   type="submit"
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#1D3C2E] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#27513E]"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#1E2330] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#31384A]"
                 >
                   <ShoppingBag className="h-4 w-4" />
-                  Place order ({formatMoney(selectedProduct.price, selectedProduct.currency)})
+                  Place order ({formatMoney(computedTotal, selectedProduct.currency)})
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Direct visitor message modal */}
+      {msgOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setMsgOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl border border-[#E5DDD0] bg-[#FAF8F4] p-6 text-[#1D1B18] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-serif text-xl font-semibold">
+                  Message {displayName}
+                </h3>
+                <p className="mt-0.5 font-mono text-xs text-[#6B6358]">
+                  @{profile.username}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMsgOpen(false)}
+                className="rounded-full p-1.5 text-[#6B6358] hover:bg-[#EAE4D8]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {msgSent ? (
+              <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center text-emerald-900">
+                <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-700" />
+                <div className="mt-2 text-sm font-semibold">Message sent!</div>
+                <p className="mt-1 text-xs text-emerald-800">
+                  Delivered straight to @{profile.username}&apos;s inbox.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setMsgOpen(false)}
+                  className="mt-4 rounded-full bg-[#1E2330] px-4 py-1.5 text-xs font-medium text-white"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSendMessage} className="mt-4 space-y-3">
+                <input
+                  type="text"
+                  required
+                  value={msgName}
+                  onChange={(e) => setMsgName(e.target.value)}
+                  placeholder="Your name"
+                  className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2 text-sm focus:border-[#1E2330] focus:outline-none"
+                />
+                <input
+                  type="email"
+                  required
+                  value={msgEmail}
+                  onChange={(e) => setMsgEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2 text-sm focus:border-[#1E2330] focus:outline-none"
+                />
+                <textarea
+                  rows={3}
+                  required
+                  value={msgBody}
+                  onChange={(e) => setMsgBody(e.target.value)}
+                  placeholder="Write your message or inquiry…"
+                  className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2 text-sm focus:border-[#1E2330] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#1E2330] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#31384A]"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Send message
                 </button>
               </form>
             )}
