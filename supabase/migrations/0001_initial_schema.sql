@@ -192,6 +192,8 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+
 -- 9. Safe anonymous click tracking RPC
 create or replace function public.increment_link_click(
   target_link_id uuid,
