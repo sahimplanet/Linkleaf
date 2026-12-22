@@ -10,6 +10,7 @@ create or replace function public.is_reserved_username(candidate text)
 returns boolean
 language sql
 immutable
+set search_path = ''
 as $$
   select lower(candidate) = any (array[
     'admin', 'api', 'app', 'auth', 'blog', 'dashboard', 'demo', 'docs',
@@ -113,6 +114,7 @@ create index if not exists idx_link_clicks_link on public.link_clicks (link_id);
 create or replace function public.handle_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
