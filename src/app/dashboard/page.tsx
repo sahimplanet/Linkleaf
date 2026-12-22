@@ -1,12 +1,9 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AlertCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getSiteUrl } from "@/lib/supabase/config";
 import type { LinkClickPoint, LinkItem, Profile, SocialLink } from "@/lib/types";
 import { normalizeUsername } from "@/lib/validation";
 import { DashboardEditor } from "@/components/dashboard-editor";
-import { LinkleafLogo } from "@/components/icons";
 
 export const dynamic = "force-dynamic";
 
@@ -42,36 +39,31 @@ export default async function DashboardPage() {
   const supabase = await createClient();
 
   if (!supabase) {
+    const now = new Date().toISOString();
+    const localProfile: Profile = {
+      id: "local-creator",
+      username: "creator",
+      display_name: "Your Name",
+      bio: "Design, products, and interactive data stories — remix & share.",
+      avatar_url: null,
+      location: "",
+      theme: "minimal-sand",
+      button_style: "rounded",
+      verified: false,
+      created_at: now,
+      updated_at: now,
+    };
+
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-[#F7F4EE] px-4 text-center text-[#1D1B18]">
-        <Link href="/" className="mb-8 inline-flex items-center gap-2">
-          <LinkleafLogo className="h-8 w-8" />
-          <span className="font-serif text-xl font-semibold">Linkleaf</span>
-        </Link>
-        <div className="max-w-md rounded-3xl border border-amber-300/70 bg-amber-50 p-8 text-amber-950">
-          <AlertCircle className="mx-auto h-6 w-6 text-amber-700" />
-          <h1 className="mt-3 font-serif text-2xl font-semibold">
-            Connect Supabase to unlock your studio
-          </h1>
-          <p className="mt-2 text-sm leading-relaxed text-amber-900">
-            Set{" "}
-            <code className="font-mono font-semibold">
-              NEXT_PUBLIC_SUPABASE_URL
-            </code>{" "}
-            and{" "}
-            <code className="font-mono font-semibold">
-              NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-            </code>{" "}
-            to enable user profiles, authentication, and link management.
-          </p>
-          <Link
-            href="/"
-            className="mt-5 inline-flex rounded-full bg-[#1D3C2E] px-5 py-2 text-sm font-medium text-white"
-          >
-            Back home
-          </Link>
-        </div>
-      </main>
+      <DashboardEditor
+        initialProfile={localProfile}
+        initialLinks={[]}
+        initialSocials={[]}
+        clickSeries={buildSevenDaySeries([])}
+        siteUrl={getSiteUrl()}
+        userEmail=""
+        supabaseConfigured={false}
+      />
     );
   }
 

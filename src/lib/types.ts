@@ -8,6 +8,23 @@ export type ThemeId =
 
 export type ButtonStyle = "rounded" | "pill" | "sharp" | "shadow";
 
+export type TextDirection = "ltr" | "rtl";
+
+export type DisplayAnimation = "none" | "slide-rtl" | "fade-up" | "pop-in";
+
+export type PreviewLayout = "phone" | "card" | "browser" | "compact";
+
+export type BackgroundBlendMode =
+  | "normal"
+  | "multiply"
+  | "overlay"
+  | "soft-light"
+  | "screen";
+
+export type ChartType = "bar" | "area" | "donut";
+
+export type ChartPaletteId = "forest" | "sunset" | "coastal" | "obsidian" | "iris";
+
 export type SocialPlatform =
   | "x"
   | "instagram"
@@ -61,6 +78,127 @@ export interface LinkClickPoint {
   date: string;
   label: string;
   clicks: number;
+  revenue?: number;
+  orders?: number;
+}
+
+export interface ThemeOverrides {
+  accentSwatch?: string;
+  cardBg?: string;
+  pageBg?: string;
+  textPrimary?: string;
+}
+
+export interface BackgroundSettings {
+  imageUrl: string | null;
+  blendMode: BackgroundBlendMode;
+  overlayOpacity: number; // 0 to 0.95
+  blur: number; // 0 to 24 px
+  cardOpacity: number; // 0.35 to 1
+}
+
+export interface ShopItem {
+  id: string;
+  title: string;
+  description: string;
+  price: number;
+  currency: "USD" | "EUR" | "GBP" | "KES" | "NGN";
+  category: string;
+  imageUrl: string | null;
+  checkoutUrl: string;
+  stock: number | null; // null = unlimited / digital
+  isActive: boolean;
+  salesCount: number;
+  clickCount: number;
+  createdAt: string;
+}
+
+export interface ShopOrder {
+  id: string;
+  itemId: string;
+  itemTitle: string;
+  buyerName: string;
+  buyerEmail: string;
+  amount: number;
+  currency: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface CreatorSuggestion {
+  id: string;
+  name: string;
+  category: string;
+  note: string;
+  url: string;
+  icon: string;
+  tag: string;
+  isActive: boolean;
+  clicks: number;
+  createdAt: string;
+}
+
+export type ConnectorId =
+  | "webhook"
+  | "newsletter"
+  | "calendly"
+  | "stripe"
+  | "ga4"
+  | "youtube_rss"
+  | "spotify_embed"
+  | "discord";
+
+export interface ConnectorConfig {
+  id: ConnectorId;
+  name: string;
+  category: string;
+  description: string;
+  placeholder: string;
+  enabled: boolean;
+  value: string;
+  lastSyncedAt: string | null;
+}
+
+export interface ProfileSettings {
+  direction: TextDirection;
+  animation: DisplayAnimation;
+  showLinkPreviewBadge: boolean;
+  hideFooterBadge: boolean;
+  sensitiveWarning: boolean;
+  allowIndexing: boolean;
+  seoTitle: string;
+  seoDescription: string;
+  trackAnalytics: boolean;
+}
+
+export interface VisualizationPrefs {
+  chartType: ChartType;
+  palette: ChartPaletteId;
+  roundedBars: boolean;
+  showGrid: boolean;
+  showValues: boolean;
+  metric: "clicks" | "revenue";
+}
+
+export interface ExtendedProfileData {
+  background: BackgroundSettings;
+  themeOverrides: ThemeOverrides;
+  settings: ProfileSettings;
+  shopItems: ShopItem[];
+  orders: ShopOrder[];
+  suggestions: CreatorSuggestion[];
+  connectors: ConnectorConfig[];
+  vizPrefs: VisualizationPrefs;
+}
+
+export interface LinkPreviewMeta {
+  url: string;
+  domain: string;
+  title: string;
+  description: string;
+  image: string | null;
+  favicon: string | null;
+  fetched: boolean;
 }
 
 export interface PublicProfileBundle {

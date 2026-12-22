@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
@@ -18,10 +19,16 @@ import {
   MousePointerClick,
   Palette,
   Pencil,
+  Play,
+  Plug,
   Plus,
   QrCode,
   Save,
+  Settings,
+  Shield,
+  ShoppingBag,
   Smartphone,
+  Sparkles,
   Trash2,
   User,
   X,
@@ -29,19 +36,35 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import type {
   ButtonStyle,
+  DisplayAnimation,
+  ExtendedProfileData,
   LinkClickPoint,
   LinkItem,
+  PreviewLayout,
   Profile,
+  ShopOrder,
   SocialLink,
   SocialPlatform,
   ThemeId,
 } from "@/lib/types";
 import {
+  ANIMATION_OPTIONS,
   BUTTON_STYLES,
   LINK_ICON_OPTIONS,
   SOCIAL_PLATFORMS,
   THEME_LIST,
 } from "@/lib/themes";
+import {
+  createDefaultExtendedData,
+  createDefaultLocalWorkspace,
+  formatMoney,
+  generateId,
+  loadExtendedData,
+  loadLocalWorkspace,
+  readFileAsDataUrl,
+  saveExtendedData,
+  saveLocalWorkspace,
+} from "@/lib/extended-store";
 import {
   getInitials,
   isValidSafeUrl,
@@ -52,8 +75,28 @@ import {
 import { LinkIcon, LinkleafLogo, SocialIcon } from "./icons";
 import { ProfileView } from "./profile-view";
 import { ShareModal } from "./share-modal";
+import { LinkPreviewModal } from "./link-preview-card";
+import { ThemeVisualizer } from "./theme-visualizer";
+import { AnalyticsCharts } from "./analytics-charts";
+import {
+  AccountTab,
+  BackgroundBlendControl,
+  ConnectorsTab,
+  SettingsTab,
+  ShopTab,
+  SuggestionsTab,
+} from "./studio-tabs";
 
-type TabId = "links" | "profile" | "appearance" | "analytics";
+type TabId =
+  | "links"
+  | "profile"
+  | "appearance"
+  | "shop"
+  | "suggestions"
+  | "connectors"
+  | "analytics"
+  | "settings"
+  | "account";
 
 interface DashboardEditorProps {
   initialProfile: Profile;
@@ -62,6 +105,7 @@ interface DashboardEditorProps {
   clickSeries: LinkClickPoint[];
   siteUrl: string;
   userEmail: string;
+  supabaseConfigured?: boolean;
 }
 
 export function DashboardEditor({
@@ -71,15 +115,27 @@ export function DashboardEditor({
   clickSeries,
   siteUrl,
   userEmail,
+  supabaseConfigured = true,
 }: DashboardEditorProps) {
-  const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
+  const supabase = useMemo(
+    () => (supabaseConfigured ? createClient() : null),
+    [supabaseConfigured]
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<TabId>("links");
   const [mobileView, setMobileView] = useState<"edit" | "preview">("edit");
+  const [previewLayout, setPreviewLayout] = useState<PreviewLayout>("phone");
+  const [animationKey, setAnimationKey] = useState(0);
+
   const [profile, setProfile] = useState<Profile>(initialProfile);
   const [links, setLinks] = useState<LinkItem[]>(initialLinks);
   const [socials, setSocials] = useState<SocialLink[]>(initialSocials);
+  const [extData, setExtData] = useState<ExtendedProfileData>(() =>
+    createDefaultExtendedData(initialProfile)
+  );
+  const [extHydrated, setExtHydrated] = useState(false);
 
   const [toast, setToast] = useState<{
     message: string;
@@ -87,6 +143,12 @@ export function DashboardEditor({
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [previewLinkModal, setPreviewLinkModal] = useState<{
+    url: string;
+    title: string;
+    description?: string;
+    icon?: string;
+  } | null>(null);
 
   // Add link form
   const [showAddLink, setShowAddLink] = useState(initialLinks.length === 0);
@@ -115,6 +177,41 @@ export function DashboardEditor({
     return map;
   });
 
+  // Hydrate extended settings & local workspace (if Supabase not configured)
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      let activeUsername = initialProfile.username;
+      if (!supabaseConfigured) {
+        const local = loadLocalWorkspace();
+        setProfile(local.profile);
+        setLinks(local.links);
+        setSocials(local.socials);
+        setShowAddLink(local.links.length === 0);
+        const draftMap: Record<string, string> = {};
+        for (const s of local.socials) draftMap[s.platform] = s.url;
+        setSocialDrafts(draftMap);
+        activeUsername = local.profile.username;
+      }
+      setExtData(loadExtendedData(activeUsername, initialProfile));
+      setExtHydrated(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [supabaseConfigured, initialProfile]);
+
+  useEffect(() => {
+    if (!extHydrated) return;
+    saveExtendedData(profile.username, extData);
+  }, [extData, extHydrated, profile.username]);
+
+  useEffect(() => {
+    if (!extHydrated || supabaseConfigured) return;
+    saveLocalWorkspace({ profile, links, socials });
+  }, [profile, links, socials, extHydrated, supabaseConfigured]);
+
   const publicUrl = `${siteUrl}/${profile.username}`;
 
   const notify = (message: string, tone: "ok" | "error" = "ok") => {
@@ -123,6 +220,8 @@ export function DashboardEditor({
       setToast((prev) => (prev?.message === message ? null : prev));
     }, 3200);
   };
+
+  const replayAnimation = () => setAnimationKey((k) => k + 1);
 
   const handleCopyUrl = async () => {
     try {
@@ -153,6 +252,31 @@ export function DashboardEditor({
     try {
       const nextPosition =
         links.length > 0 ? Math.max(...links.map((l) => l.position)) + 1 : 0;
+
+      if (!supabase) {
+        const now = new Date().toISOString();
+        const localItem: LinkItem = {
+          id: generateId("link"),
+          user_id: profile.id,
+          title,
+          url: normalized,
+          description: newDescription.trim(),
+          icon: newIcon,
+          is_active: true,
+          position: nextPosition,
+          click_count: 0,
+          created_at: now,
+          updated_at: now,
+        };
+        setLinks((prev) => [...prev, localItem]);
+        setNewTitle("");
+        setNewUrl("");
+        setNewDescription("");
+        setNewIcon("link");
+        setShowAddLink(false);
+        notify("Link added");
+        return;
+      }
 
       const { data, error } = await supabase
         .from("links")
@@ -205,6 +329,26 @@ export function DashboardEditor({
       return;
     }
 
+    if (!supabase) {
+      setLinks((prev) =>
+        prev.map((l) =>
+          l.id === id
+            ? {
+                ...l,
+                title,
+                url: normalized,
+                description: editDescription.trim(),
+                icon: editIcon,
+                updated_at: new Date().toISOString(),
+              }
+            : l
+        )
+      );
+      setEditingLinkId(null);
+      notify("Link updated");
+      return;
+    }
+
     const { data, error } = await supabase
       .from("links")
       .update({
@@ -234,6 +378,7 @@ export function DashboardEditor({
     setLinks((prev) =>
       prev.map((l) => (l.id === link.id ? { ...l, is_active: nextValue } : l))
     );
+    if (!supabase) return;
     const { error } = await supabase
       .from("links")
       .update({ is_active: nextValue })
@@ -251,6 +396,10 @@ export function DashboardEditor({
   const handleDeleteLink = async (id: string) => {
     const prev = links;
     setLinks((curr) => curr.filter((l) => l.id !== id));
+    if (!supabase) {
+      notify("Link removed");
+      return;
+    }
     const { error } = await supabase.from("links").delete().eq("id", id);
     if (error) {
       setLinks(prev);
@@ -271,6 +420,7 @@ export function DashboardEditor({
     const updated = reordered.map((item, idx) => ({ ...item, position: idx }));
     setLinks(updated);
 
+    if (!supabase) return;
     const results = await Promise.all(
       updated.map((item) =>
         supabase
@@ -284,7 +434,28 @@ export function DashboardEditor({
     }
   };
 
-  // --- PROFILE & AVATAR ---
+  // --- PROFILE, AVATAR & BACKGROUND UPLOAD ---
+  const uploadImageToStorage = async (file: File, prefix: string): Promise<string | null> => {
+    if (!supabase) return null;
+    try {
+      const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+      const safeExt = ["png", "jpg", "jpeg", "webp", "gif"].includes(ext)
+        ? ext
+        : "png";
+      const path = `${profile.id}/${prefix}-${Date.now()}.${safeExt}`;
+      const { error: uploadError } = await supabase.storage
+        .from("avatars")
+        .upload(path, file, { upsert: true, contentType: file.type });
+      if (uploadError) return null;
+      const {
+        data: { publicUrl: url },
+      } = supabase.storage.from("avatars").getPublicUrl(path);
+      return url;
+    } catch {
+      return null;
+    }
+  };
+
   const handleAvatarUpload = async (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -302,33 +473,23 @@ export function DashboardEditor({
 
     setUploadingAvatar(true);
     try {
-      const ext = file.name.split(".").pop()?.toLowerCase() || "png";
-      const safeExt = ["png", "jpg", "jpeg", "webp", "gif"].includes(ext)
-        ? ext
-        : "png";
-      const path = `${profile.id}/avatar-${Date.now()}.${safeExt}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(path, file, { upsert: true, contentType: file.type });
-
-      if (uploadError) {
-        notify(uploadError.message, "error");
-        return;
+      let avatarUrl: string | null = null;
+      if (supabase) {
+        avatarUrl = await uploadImageToStorage(file, "avatar");
+      }
+      if (!avatarUrl) {
+        avatarUrl = await readFileAsDataUrl(file);
       }
 
-      const {
-        data: { publicUrl: avatarUrl },
-      } = supabase.storage.from("avatars").getPublicUrl(path);
-
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .update({ avatar_url: avatarUrl })
-        .eq("id", profile.id);
-
-      if (profileError) {
-        notify(profileError.message, "error");
-        return;
+      if (supabase && avatarUrl.startsWith("http")) {
+        const { error: profileError } = await supabase
+          .from("profiles")
+          .update({ avatar_url: avatarUrl })
+          .eq("id", profile.id);
+        if (profileError) {
+          notify(profileError.message, "error");
+          return;
+        }
       }
 
       setProfile((prev) => ({ ...prev, avatar_url: avatarUrl }));
@@ -340,13 +501,15 @@ export function DashboardEditor({
   };
 
   const handleRemoveAvatar = async () => {
-    const { error } = await supabase
-      .from("profiles")
-      .update({ avatar_url: null })
-      .eq("id", profile.id);
-    if (error) {
-      notify(error.message, "error");
-      return;
+    if (supabase) {
+      const { error } = await supabase
+        .from("profiles")
+        .update({ avatar_url: null })
+        .eq("id", profile.id);
+      if (error) {
+        notify(error.message, "error");
+        return;
+      }
     }
     setProfile((prev) => ({ ...prev, avatar_url: null }));
     notify("Avatar removed");
@@ -363,6 +526,19 @@ export function DashboardEditor({
 
     setSavingProfile(true);
     try {
+      if (!supabase) {
+        setProfile((prev) => ({
+          ...prev,
+          username: cleanedHandle,
+          display_name: prev.display_name.trim(),
+          bio: prev.bio.trim(),
+          location: prev.location.trim(),
+          updated_at: new Date().toISOString(),
+        }));
+        notify("Profile saved");
+        return;
+      }
+
       const { data, error } = await supabase
         .from("profiles")
         .update({
@@ -399,13 +575,15 @@ export function DashboardEditor({
       if (!raw) {
         const existing = socials.find((s) => s.platform === platform);
         if (existing) {
-          const { error } = await supabase
-            .from("social_links")
-            .delete()
-            .eq("id", existing.id);
-          if (error) {
-            notify(error.message, "error");
-            return;
+          if (supabase) {
+            const { error } = await supabase
+              .from("social_links")
+              .delete()
+              .eq("id", existing.id);
+            if (error) {
+              notify(error.message, "error");
+              return;
+            }
           }
           setSocials((prev) => prev.filter((s) => s.platform !== platform));
           notify("Social link removed");
@@ -420,6 +598,30 @@ export function DashboardEditor({
       }
 
       const existing = socials.find((s) => s.platform === platform);
+
+      if (!supabase) {
+        const entry: SocialLink = {
+          id: existing?.id ?? generateId("soc"),
+          user_id: profile.id,
+          platform,
+          url: normalized,
+          position: existing?.position ?? socials.length,
+          created_at: existing?.created_at ?? new Date().toISOString(),
+        };
+        setSocialDrafts((prev) => ({ ...prev, [platform]: normalized }));
+        setSocials((prev) => {
+          const idx = prev.findIndex((s) => s.platform === platform);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = entry;
+            return copy;
+          }
+          return [...prev, entry];
+        });
+        notify("Social icon updated");
+        return;
+      }
+
       const { data, error } = await supabase
         .from("social_links")
         .upsert(
@@ -459,6 +661,11 @@ export function DashboardEditor({
   const handleThemeChange = async (theme: ThemeId) => {
     const prevTheme = profile.theme;
     setProfile((prev) => ({ ...prev, theme }));
+    setExtData((prev) => ({ ...prev, themeOverrides: {} }));
+    if (!supabase) {
+      notify("Theme saved");
+      return;
+    }
     const { error } = await supabase
       .from("profiles")
       .update({ theme })
@@ -474,6 +681,10 @@ export function DashboardEditor({
   const handleButtonStyleChange = async (button_style: ButtonStyle) => {
     const prevStyle = profile.button_style;
     setProfile((prev) => ({ ...prev, button_style }));
+    if (!supabase) {
+      notify("Button style saved");
+      return;
+    }
     const { error } = await supabase
       .from("profiles")
       .update({ button_style })
@@ -486,6 +697,51 @@ export function DashboardEditor({
     }
   };
 
+  const handleOrderCreated = (order: ShopOrder) => {
+    setExtData((prev) => ({
+      ...prev,
+      orders: [order, ...prev.orders],
+      shopItems: prev.shopItems.map((it) =>
+        it.id === order.itemId ? { ...it, salesCount: it.salesCount + 1 } : it
+      ),
+    }));
+    notify("Order recorded in your shop dashboard");
+  };
+
+  const handleImportJson = (raw: string) => {
+    try {
+      const parsed = JSON.parse(raw) as {
+        profile?: Partial<Profile>;
+        links?: LinkItem[];
+        socials?: SocialLink[];
+        extended?: Partial<ExtendedProfileData>;
+      };
+      if (parsed.profile) {
+        setProfile((prev) => ({ ...prev, ...parsed.profile }));
+      }
+      if (Array.isArray(parsed.links)) setLinks(parsed.links);
+      if (Array.isArray(parsed.socials)) setSocials(parsed.socials);
+      if (parsed.extended) {
+        setExtData((prev) => ({ ...prev, ...parsed.extended }));
+      }
+      notify("Profile data imported");
+    } catch {
+      notify("Invalid JSON file.", "error");
+    }
+  };
+
+  const handleResetWorkspace = () => {
+    const defaults = createDefaultExtendedData(profile);
+    setExtData(defaults);
+    if (!supabaseConfigured) {
+      const fresh = createDefaultLocalWorkspace();
+      setProfile(fresh.profile);
+      setLinks([]);
+      setSocials([]);
+      setSocialDrafts({});
+    }
+  };
+
   // --- ANALYTICS ---
   const totalClicks = links.reduce((sum, l) => sum + (l.click_count || 0), 0);
   const activeCount = links.filter((l) => l.is_active).length;
@@ -493,8 +749,8 @@ export function DashboardEditor({
     if (links.length === 0) return null;
     return [...links].sort((a, b) => b.click_count - a.click_count)[0];
   }, [links]);
-  const maxDayClicks = Math.max(1, ...clickSeries.map((p) => p.clicks));
   const totalWeekClicks = clickSeries.reduce((sum, p) => sum + p.clicks, 0);
+  const totalRevenue = extData.orders.reduce((sum, o) => sum + o.amount, 0);
 
   return (
     <div className="min-h-screen bg-[#F7F4EE] text-[#1D1B18]">
@@ -545,28 +801,38 @@ export function DashboardEditor({
               <QrCode className="h-3.5 w-3.5" />
               <span>Share</span>
             </button>
-            <form action="/auth/signout" method="POST">
-              <button
-                type="submit"
-                title="Sign out"
-                aria-label="Sign out"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#DFD6C7] bg-white text-[#615A50] transition-colors hover:bg-[#EFEAE0] hover:text-[#1D1B18]"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-              </button>
-            </form>
+            {supabaseConfigured && (
+              <form action="/auth/signout" method="POST">
+                <button
+                  type="submit"
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#DFD6C7] bg-white text-[#615A50] transition-colors hover:bg-[#EFEAE0] hover:text-[#1D1B18]"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            )}
           </div>
         </div>
 
         {/* Navigation tabs */}
-        <div className="mx-auto flex max-w-7xl items-center justify-between border-t border-[#EFEAE0] px-4 sm:px-6">
-          <nav className="flex items-center gap-1 overflow-x-auto py-2" aria-label="Editor sections">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 border-t border-[#EFEAE0] px-4 sm:px-6">
+          <nav
+            className="flex items-center gap-1 overflow-x-auto py-2"
+            aria-label="Editor sections"
+          >
             {(
               [
                 { id: "links", label: "Links", icon: Link2 },
                 { id: "profile", label: "Profile", icon: User },
                 { id: "appearance", label: "Appearance", icon: Palette },
+                { id: "shop", label: "Shop", icon: ShoppingBag },
+                { id: "suggestions", label: "Apps", icon: Sparkles },
+                { id: "connectors", label: "Connectors", icon: Plug },
                 { id: "analytics", label: "Analytics", icon: BarChart3 },
+                { id: "settings", label: "Settings", icon: Settings },
+                { id: "account", label: "Account", icon: Shield },
               ] as const
             ).map(({ id, label, icon: Icon }) => (
               <button
@@ -576,7 +842,7 @@ export function DashboardEditor({
                   setTab(id);
                   setMobileView("edit");
                 }}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm ${
                   tab === id
                     ? "bg-[#1D3C2E] text-white"
                     : "text-[#5C554B] hover:bg-[#EAE4D8] hover:text-[#1D1B18]"
@@ -602,7 +868,7 @@ export function DashboardEditor({
       </header>
 
       {/* Main Split Studio */}
-      <main className="mx-auto grid max-w-7xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10">
+      <main className="mx-auto grid max-w-7xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px] lg:gap-10">
         {/* Left column: Editor */}
         <div className={mobileView === "preview" ? "hidden lg:block" : "block"}>
           {/* LINKS TAB */}
@@ -614,7 +880,7 @@ export function DashboardEditor({
                     Your links
                   </h1>
                   <p className="text-sm text-[#615A50]">
-                    Add, reorder, or toggle links — changes update live.
+                    Add, preview, reorder, or toggle links — changes update live.
                   </p>
                 </div>
                 <button
@@ -669,7 +935,7 @@ export function DashboardEditor({
                         value={newUrl}
                         onChange={(e) => setNewUrl(e.target.value)}
                         placeholder="https://example.com"
-                        className="w-full rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3.5 py-2 font-mono text-xs sm:text-sm focus:border-[#1D3C2E] focus:bg-white focus:outline-none"
+                        className="w-full rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3.5 py-2 font-mono text-xs focus:border-[#1D3C2E] focus:bg-white focus:outline-none sm:text-sm"
                       />
                     </div>
                     <div className="sm:col-span-2">
@@ -711,7 +977,24 @@ export function DashboardEditor({
                     </div>
                   </div>
 
-                  <div className="mt-5 flex justify-end">
+                  <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+                    {newUrl.trim() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewLinkModal({
+                            url: normalizeUrl(newUrl),
+                            title: newTitle.trim() || "Untitled link",
+                            description: newDescription.trim(),
+                            icon: newIcon,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD6C7] bg-[#FAF8F4] px-4 py-2 text-xs font-medium text-[#1D1B18] hover:bg-[#EFEAE0]"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Preview link
+                      </button>
+                    )}
                     <button
                       type="submit"
                       disabled={savingLink}
@@ -769,16 +1052,14 @@ export function DashboardEditor({
                                 value={editUrl}
                                 onChange={(e) => setEditUrl(e.target.value)}
                                 placeholder="https://..."
-                                className="rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3 py-2 font-mono text-xs sm:text-sm focus:border-[#1D3C2E] focus:bg-white focus:outline-none"
+                                className="rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3 py-2 font-mono text-xs focus:border-[#1D3C2E] focus:bg-white focus:outline-none sm:text-sm"
                               />
                             </div>
                             <input
                               type="text"
                               maxLength={120}
                               value={editDescription}
-                              onChange={(e) =>
-                                setEditDescription(e.target.value)
-                              }
+                              onChange={(e) => setEditDescription(e.target.value)}
                               placeholder="Optional subtitle"
                               className="w-full rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3 py-2 text-sm focus:border-[#1D3C2E] focus:bg-white focus:outline-none"
                             />
@@ -870,6 +1151,22 @@ export function DashboardEditor({
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
+                                onClick={() =>
+                                  setPreviewLinkModal({
+                                    url: link.url,
+                                    title: link.title,
+                                    description: link.description,
+                                    icon: link.icon,
+                                  })
+                                }
+                                title="Preview link card"
+                                aria-label="Preview link card"
+                                className="rounded-full p-2 text-[#615A50] transition-colors hover:bg-[#EFEAE0] hover:text-[#1D1B18]"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => startEditLink(link)}
                                 title="Edit link"
                                 aria-label="Edit link"
@@ -881,9 +1178,7 @@ export function DashboardEditor({
                                 type="button"
                                 onClick={() => handleToggleActive(link)}
                                 title={link.is_active ? "Hide link" : "Show link"}
-                                aria-label={
-                                  link.is_active ? "Hide link" : "Show link"
-                                }
+                                aria-label={link.is_active ? "Hide link" : "Show link"}
                                 className="rounded-full p-2 text-[#615A50] transition-colors hover:bg-[#EFEAE0] hover:text-[#1D1B18]"
                               >
                                 {link.is_active ? (
@@ -928,7 +1223,6 @@ export function DashboardEditor({
                 </p>
               </div>
 
-              {/* Avatar & identity card */}
               <form
                 onSubmit={handleSaveProfile}
                 className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs"
@@ -985,8 +1279,7 @@ export function DashboardEditor({
                       )}
                     </div>
                     <p className="text-[11px] text-[#7A7165]">
-                      PNG, JPG, WebP, or GIF up to 2 MB · Stored in Supabase
-                      Storage
+                      PNG, JPG, WebP, or GIF up to 2 MB
                     </p>
                   </div>
                 </div>
@@ -1075,7 +1368,7 @@ export function DashboardEditor({
                     <input
                       type="text"
                       disabled
-                      value={userEmail}
+                      value={userEmail || "Local workspace"}
                       className="w-full rounded-xl border border-[#EAE4D8] bg-[#F4EFE6] px-3.5 py-2.5 text-sm text-[#7A7165]"
                     />
                   </div>
@@ -1097,14 +1390,17 @@ export function DashboardEditor({
                 </div>
               </form>
 
-              {/* Social icons manager */}
+              <BackgroundBlendControl
+                background={extData.background}
+                onChange={(background) => setExtData((prev) => ({ ...prev, background }))}
+                onUploadFile={(file) => uploadImageToStorage(file, "bg")}
+                notify={notify}
+              />
+
               <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
-                <h2 className="font-serif text-lg font-semibold">
-                  Social icons
-                </h2>
+                <h2 className="font-serif text-lg font-semibold">Social icons</h2>
                 <p className="mt-0.5 text-xs text-[#615A50]">
                   Add links to show crisp icon buttons right under your bio.
-                  Clear a field and save to remove.
                 </p>
 
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -1154,17 +1450,32 @@ export function DashboardEditor({
             <div className="space-y-6">
               <div>
                 <h1 className="font-serif text-2xl font-semibold tracking-tight">
-                  Appearance
+                  Appearance & theme visualizer
                 </h1>
                 <p className="text-sm text-[#615A50]">
-                  Pick a color palette and button shape — saved automatically.
+                  Pick a theme, remix color tokens, blend a background image, and tune RTL motion.
                 </p>
               </div>
 
+              <ThemeVisualizer
+                themeId={profile.theme}
+                overrides={extData.themeOverrides}
+                animation={extData.settings.animation}
+                onChangeOverrides={(themeOverrides) =>
+                  setExtData((prev) => ({ ...prev, themeOverrides }))
+                }
+                onReplayAnimation={replayAnimation}
+              />
+
+              <BackgroundBlendControl
+                background={extData.background}
+                onChange={(background) => setExtData((prev) => ({ ...prev, background }))}
+                onUploadFile={(file) => uploadImageToStorage(file, "bg")}
+                notify={notify}
+              />
+
               <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
-                <h2 className="text-sm font-semibold text-[#1D1B18]">
-                  Color theme
-                </h2>
+                <h2 className="text-sm font-semibold text-[#1D1B18]">Color theme</h2>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2 md:grid-cols-3">
                   {THEME_LIST.map((t) => {
                     const selected = profile.theme === t.id;
@@ -1227,9 +1538,7 @@ export function DashboardEditor({
               </div>
 
               <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
-                <h2 className="text-sm font-semibold text-[#1D1B18]">
-                  Button shape
-                </h2>
+                <h2 className="text-sm font-semibold text-[#1D1B18]">Button shape</h2>
                 <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {BUTTON_STYLES.map((style) => {
                     const selected = profile.button_style === style.id;
@@ -1249,9 +1558,7 @@ export function DashboardEditor({
                           style={{
                             borderRadius: style.previewRadius,
                             boxShadow:
-                              style.id === "shadow"
-                                ? "3px 3px 0px #1D1B18"
-                                : "none",
+                              style.id === "shadow" ? "3px 3px 0px #1D1B18" : "none",
                           }}
                         />
                         <div className="mt-2.5 text-xs font-medium text-[#1D1B18]">
@@ -1262,7 +1569,106 @@ export function DashboardEditor({
                   })}
                 </div>
               </div>
+
+              <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#1D1B18]">
+                      Display direction & animation
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#615A50]">
+                      Animate your profile from right to left and toggle RTL layout.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {(["ltr", "rtl"] as const).map((dir) => (
+                      <button
+                        key={dir}
+                        type="button"
+                        onClick={() => {
+                          setExtData((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, direction: dir },
+                          }));
+                          replayAnimation();
+                        }}
+                        className={`rounded-full px-3 py-1 text-xs font-medium uppercase ${
+                          extData.settings.direction === dir
+                            ? "bg-[#1D3C2E] text-white"
+                            : "bg-[#F4EFE6] text-[#5B544B]"
+                        }`}
+                      >
+                        {dir}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="mt-4 grid gap-2.5 sm:grid-cols-2 md:grid-cols-4">
+                  {ANIMATION_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setExtData((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            animation: opt.id as DisplayAnimation,
+                          },
+                        }));
+                        replayAnimation();
+                      }}
+                      className={`rounded-2xl border p-3 text-left transition-all ${
+                        extData.settings.animation === opt.id
+                          ? "border-[#1D3C2E] bg-[#F4F8F4] ring-2 ring-[#A7E08E]/60"
+                          : "border-[#E5DDD0] bg-[#FAF8F4] hover:bg-white"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-[#1D1B18]">
+                        {opt.label}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#7A7165]">
+                        {opt.description}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
+          )}
+
+          {/* SHOP TAB */}
+          {tab === "shop" && (
+            <ShopTab
+              items={extData.shopItems}
+              orders={extData.orders}
+              onChangeItems={(shopItems) =>
+                setExtData((prev) => ({ ...prev, shopItems }))
+              }
+              notify={notify}
+            />
+          )}
+
+          {/* CREATOR APP SUGGESTIONS TAB */}
+          {tab === "suggestions" && (
+            <SuggestionsTab
+              suggestions={extData.suggestions}
+              onChange={(suggestions) =>
+                setExtData((prev) => ({ ...prev, suggestions }))
+              }
+              notify={notify}
+            />
+          )}
+
+          {/* CONNECTORS TAB */}
+          {tab === "connectors" && (
+            <ConnectorsTab
+              connectors={extData.connectors}
+              onChange={(connectors) =>
+                setExtData((prev) => ({ ...prev, connectors }))
+              }
+              notify={notify}
+            />
           )}
 
           {/* ANALYTICS TAB */}
@@ -1270,40 +1676,39 @@ export function DashboardEditor({
             <div className="space-y-6">
               <div>
                 <h1 className="font-serif text-2xl font-semibold tracking-tight">
-                  Analytics
+                  Analytics & shop dashboard
                 </h1>
                 <p className="text-sm text-[#615A50]">
-                  Privacy-friendly click stats across your published links.
+                  Interactive visualizations you can remix, export, and share.
                 </p>
               </div>
 
-              <div className="grid gap-3.5 sm:grid-cols-3">
+              <div className="grid gap-3.5 sm:grid-cols-4">
                 <div className="rounded-3xl border border-[#E5DDD0] bg-white p-5 shadow-xs">
-                  <div className="text-xs font-medium text-[#7A7165]">
-                    Total clicks
-                  </div>
-                  <div className="mt-2 font-serif text-3xl font-semibold">
-                    {totalClicks}
-                  </div>
+                  <div className="text-xs font-medium text-[#7A7165]">Total clicks</div>
+                  <div className="mt-2 font-serif text-3xl font-semibold">{totalClicks}</div>
                   <div className="mt-1 text-[11px] text-[#2F5D46]">
-                    {totalWeekClicks} in the last 7 days
+                    {totalWeekClicks} in last 7 days
                   </div>
                 </div>
                 <div className="rounded-3xl border border-[#E5DDD0] bg-white p-5 shadow-xs">
-                  <div className="text-xs font-medium text-[#7A7165]">
-                    Active links
-                  </div>
+                  <div className="text-xs font-medium text-[#7A7165]">Shop revenue</div>
                   <div className="mt-2 font-serif text-3xl font-semibold">
-                    {activeCount}
+                    {formatMoney(totalRevenue)}
                   </div>
+                  <div className="mt-1 text-[11px] text-[#2F5D46]">
+                    {extData.orders.length} order{extData.orders.length === 1 ? "" : "s"}
+                  </div>
+                </div>
+                <div className="rounded-3xl border border-[#E5DDD0] bg-white p-5 shadow-xs">
+                  <div className="text-xs font-medium text-[#7A7165]">Active links</div>
+                  <div className="mt-2 font-serif text-3xl font-semibold">{activeCount}</div>
                   <div className="mt-1 text-[11px] text-[#7A7165]">
                     of {links.length} total
                   </div>
                 </div>
                 <div className="rounded-3xl border border-[#E5DDD0] bg-white p-5 shadow-xs">
-                  <div className="text-xs font-medium text-[#7A7165]">
-                    Top link
-                  </div>
+                  <div className="text-xs font-medium text-[#7A7165]">Top link</div>
                   <div className="mt-2 truncate font-serif text-xl font-semibold">
                     {topLink && topLink.click_count > 0 ? topLink.title : "—"}
                   </div>
@@ -1313,53 +1718,21 @@ export function DashboardEditor({
                 </div>
               </div>
 
-              {/* 7-day click chart */}
-              <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
-                <h2 className="text-sm font-semibold text-[#1D1B18]">
-                  Clicks over the last 7 days
-                </h2>
-                <div className="mt-6 flex h-44 items-end gap-2 sm:gap-4">
-                  {clickSeries.map((point) => {
-                    const heightPct =
-                      point.clicks > 0
-                        ? Math.max(8, Math.round((point.clicks / maxDayClicks) * 100))
-                        : 4;
-                    return (
-                      <div
-                        key={point.date}
-                        className="flex flex-1 flex-col items-center gap-2"
-                      >
-                        <span className="font-mono text-[11px] text-[#6B6358]">
-                          {point.clicks}
-                        </span>
-                        <div className="flex h-32 w-full items-end rounded-xl bg-[#F4EFE6] p-1">
-                          <div
-                            className="w-full rounded-lg transition-all duration-300"
-                            style={{
-                              height: `${heightPct}%`,
-                              backgroundColor:
-                                point.clicks > 0 ? "#1D3C2E" : "#DFD6C7",
-                            }}
-                          />
-                        </div>
-                        <span className="text-[11px] font-medium text-[#7A7165]">
-                          {point.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <AnalyticsCharts
+                clickSeries={clickSeries}
+                links={links}
+                orders={extData.orders}
+                prefs={extData.vizPrefs}
+                onChangePrefs={(vizPrefs) =>
+                  setExtData((prev) => ({ ...prev, vizPrefs }))
+                }
+                username={profile.username}
+              />
 
-              {/* Per-link breakdown */}
               <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
-                <h2 className="text-sm font-semibold text-[#1D1B18]">
-                  Link performance
-                </h2>
+                <h2 className="text-sm font-semibold text-[#1D1B18]">Link performance</h2>
                 {links.length === 0 ? (
-                  <p className="mt-3 text-sm text-[#7A7165]">
-                    No links to measure yet.
-                  </p>
+                  <p className="mt-3 text-sm text-[#7A7165]">No links to measure yet.</p>
                 ) : (
                   <div className="mt-4 space-y-3">
                     {[...links]
@@ -1393,36 +1766,190 @@ export function DashboardEditor({
               </div>
             </div>
           )}
+
+          {/* SETTINGS TAB */}
+          {tab === "settings" && (
+            <SettingsTab
+              settings={extData.settings}
+              onChange={(settings) =>
+                setExtData((prev) => ({ ...prev, settings }))
+              }
+              profile={profile}
+              links={links}
+              socials={socials}
+              extData={extData}
+              onImportJson={handleImportJson}
+              onResetExtended={() => {
+                setExtData(createDefaultExtendedData(profile));
+                notify("Customizations reset");
+              }}
+              onReplayAnimation={replayAnimation}
+              notify={notify}
+            />
+          )}
+
+          {/* ACCOUNT TAB */}
+          {tab === "account" && (
+            <AccountTab
+              userEmail={userEmail}
+              username={profile.username}
+              supabaseConfigured={supabaseConfigured}
+              onUpdatePassword={
+                supabase
+                  ? async (pw) => {
+                      const { error } = await supabase.auth.updateUser({
+                        password: pw,
+                      });
+                      if (error) throw error;
+                    }
+                  : undefined
+              }
+              onSignOutLocal={() => router.push("/")}
+              onResetWorkspace={handleResetWorkspace}
+              notify={notify}
+            />
+          )}
         </div>
 
-        {/* Right column: Sticky Mobile Preview */}
+        {/* Right column: Sticky Profile Preview with Layout Switcher */}
         <aside
           className={`${
             mobileView === "edit" ? "hidden lg:flex" : "flex"
           } flex-col items-center lg:sticky lg:top-32 lg:self-start`}
         >
-          <div className="mb-3 flex w-full max-w-[332px] items-center justify-between text-xs text-[#6B6358]">
+          <div className="mb-3 flex w-full max-w-[356px] items-center justify-between gap-2 text-xs text-[#6B6358]">
             <span className="font-medium">Live preview</span>
-            <Link
-              href={`/${profile.username}`}
-              target="_blank"
-              className="inline-flex items-center gap-1 font-mono text-[11px] text-[#1D3C2E] hover:underline"
-            >
-              /{profile.username}
-              <ExternalLink className="h-3 w-3" />
-            </Link>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={replayAnimation}
+                title="Replay entrance animation"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#DFD6C7] bg-white text-[#1D3C2E] hover:bg-[#EFEAE0]"
+              >
+                <Play className="h-2.5 w-2.5" />
+              </button>
+              <Link
+                href={`/${profile.username}`}
+                target="_blank"
+                className="inline-flex items-center gap-1 font-mono text-[11px] text-[#1D3C2E] hover:underline"
+              >
+                /{profile.username}
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
           </div>
-          <div className="relative w-full max-w-[332px] rounded-[42px] border-[8px] border-[#1D1B18] bg-[#1D1B18] p-1 shadow-[0_28px_60px_-24px_rgba(29,27,24,0.38)]">
-            <div className="pointer-events-none absolute top-3 left-1/2 z-10 h-5 w-24 -translate-x-1/2 rounded-full bg-[#1D1B18]" />
-            <div className="preview-scroll h-[610px] w-full overflow-y-auto rounded-[32px]">
+
+          {/* Preview Design Switcher */}
+          <div className="mb-3 flex w-full max-w-[356px] items-center justify-between gap-1 rounded-full border border-[#E5DDD0] bg-white/90 p-1">
+            {(
+              [
+                { id: "phone", label: "Phone" },
+                { id: "card", label: "Card" },
+                { id: "browser", label: "Browser" },
+                { id: "compact", label: "Compact" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPreviewLayout(opt.id)}
+                className={`flex-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors ${
+                  previewLayout === opt.id
+                    ? "bg-[#1D3C2E] text-white"
+                    : "text-[#615A50] hover:bg-[#F4EFE6]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {previewLayout === "phone" && (
+            <div className="relative w-full max-w-[332px] rounded-[42px] border-[8px] border-[#1D1B18] bg-[#1D1B18] p-1 shadow-[0_28px_60px_-24px_rgba(29,27,24,0.38)]">
+              <div className="pointer-events-none absolute top-3 left-1/2 z-10 h-5 w-24 -translate-x-1/2 rounded-full bg-[#1D1B18]" />
+              <div className="preview-scroll h-[610px] w-full overflow-y-auto rounded-[32px]">
+                <ProfileView
+                  profile={profile}
+                  links={links}
+                  socials={socials}
+                  preview
+                  background={extData.background}
+                  themeOverrides={extData.themeOverrides}
+                  settings={extData.settings}
+                  shopItems={extData.shopItems}
+                  suggestions={extData.suggestions}
+                  animationKey={animationKey}
+                  onOrderCreated={handleOrderCreated}
+                />
+              </div>
+            </div>
+          )}
+
+          {previewLayout === "card" && (
+            <div className="preview-scroll h-[610px] w-full max-w-[356px] overflow-y-auto rounded-3xl border border-[#DFD6C7] shadow-[0_22px_50px_-22px_rgba(29,27,24,0.3)]">
               <ProfileView
                 profile={profile}
                 links={links}
                 socials={socials}
                 preview
+                background={extData.background}
+                themeOverrides={extData.themeOverrides}
+                settings={extData.settings}
+                shopItems={extData.shopItems}
+                suggestions={extData.suggestions}
+                animationKey={animationKey}
+                onOrderCreated={handleOrderCreated}
               />
             </div>
-          </div>
+          )}
+
+          {previewLayout === "browser" && (
+            <div className="w-full max-w-[368px] overflow-hidden rounded-2xl border border-[#D8CFC0] bg-white shadow-[0_22px_50px_-22px_rgba(29,27,24,0.28)]">
+              <div className="flex items-center gap-2 border-b border-[#E5DDD0] bg-[#FAF8F4] px-3 py-2">
+                <div className="flex gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#DFD6C7]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#DFD6C7]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#DFD6C7]" />
+                </div>
+                <div className="min-w-0 flex-1 truncate rounded-full border border-[#E5DDD0] bg-white px-2.5 py-0.5 text-center font-mono text-[10px] text-[#6B6358]">
+                  linkleaf/{profile.username}
+                </div>
+              </div>
+              <div className="preview-scroll h-[565px] overflow-y-auto">
+                <ProfileView
+                  profile={profile}
+                  links={links}
+                  socials={socials}
+                  preview
+                  background={extData.background}
+                  themeOverrides={extData.themeOverrides}
+                  settings={extData.settings}
+                  shopItems={extData.shopItems}
+                  suggestions={extData.suggestions}
+                  animationKey={animationKey}
+                  onOrderCreated={handleOrderCreated}
+                />
+              </div>
+            </div>
+          )}
+
+          {previewLayout === "compact" && (
+            <div className="preview-scroll h-[460px] w-full max-w-[320px] overflow-y-auto rounded-[28px] border-2 border-[#1D3C2E]/20 shadow-lg">
+              <ProfileView
+                profile={profile}
+                links={links}
+                socials={socials}
+                preview
+                background={extData.background}
+                themeOverrides={extData.themeOverrides}
+                settings={extData.settings}
+                shopItems={extData.shopItems}
+                suggestions={extData.suggestions}
+                animationKey={animationKey}
+                onOrderCreated={handleOrderCreated}
+              />
+            </div>
+          )}
         </aside>
       </main>
 
@@ -1448,6 +1975,20 @@ export function DashboardEditor({
         username={profile.username}
         displayName={profile.display_name || `@${profile.username}`}
       />
+
+      {previewLinkModal && (
+        <LinkPreviewModal
+          open={Boolean(previewLinkModal)}
+          onClose={() => setPreviewLinkModal(null)}
+          url={previewLinkModal.url}
+          title={previewLinkModal.title}
+          description={previewLinkModal.description}
+          icon={previewLinkModal.icon}
+          themeId={profile.theme}
+          buttonStyle={profile.button_style}
+          themeOverrides={extData.themeOverrides}
+        />
+      )}
     </div>
   );
 }

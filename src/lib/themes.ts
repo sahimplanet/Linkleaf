@@ -276,3 +276,126 @@ export const LINK_ICON_OPTIONS = [
   { id: "code", label: "Code" },
   { id: "camera", label: "Photos" },
 ] as const;
+
+export const ANIMATION_OPTIONS: Array<{
+  id: "none" | "slide-rtl" | "fade-up" | "pop-in";
+  label: string;
+  description: string;
+}> = [
+  { id: "slide-rtl", label: "Right → Left", description: "Smooth RTL glide reveal" },
+  { id: "fade-up", label: "Fade Up", description: "Gentle upward settle" },
+  { id: "pop-in", label: "Pop In", description: "Soft scale entrance" },
+  { id: "none", label: "Static", description: "No entrance motion" },
+];
+
+export const BLEND_MODE_OPTIONS: Array<{
+  id: "normal" | "multiply" | "overlay" | "soft-light" | "screen";
+  label: string;
+}> = [
+  { id: "normal", label: "Normal" },
+  { id: "soft-light", label: "Soft Light" },
+  { id: "multiply", label: "Multiply" },
+  { id: "overlay", label: "Overlay" },
+  { id: "screen", label: "Screen" },
+];
+
+export const CHART_PALETTES: Record<
+  "forest" | "sunset" | "coastal" | "obsidian" | "iris",
+  { name: string; primary: string; secondary: string; track: string; glow: string }
+> = {
+  forest: {
+    name: "Forest",
+    primary: "#1D3C2E",
+    secondary: "#A7E08E",
+    track: "#F0ECE2",
+    glow: "rgba(47, 93, 70, 0.18)",
+  },
+  sunset: {
+    name: "Sunset",
+    primary: "#B84C2C",
+    secondary: "#F2B896",
+    track: "#F5EAE2",
+    glow: "rgba(184, 76, 44, 0.18)",
+  },
+  coastal: {
+    name: "Coastal",
+    primary: "#186293",
+    secondary: "#7CC0E8",
+    track: "#E6EFF6",
+    glow: "rgba(24, 98, 147, 0.18)",
+  },
+  obsidian: {
+    name: "Obsidian",
+    primary: "#1D1B18",
+    secondary: "#9FE870",
+    track: "#EAE6DF",
+    glow: "rgba(29, 27, 24, 0.16)",
+  },
+  iris: {
+    name: "Iris",
+    primary: "#5A3EA1",
+    secondary: "#C4B1EE",
+    track: "#EFEBF7",
+    glow: "rgba(90, 62, 161, 0.18)",
+  },
+};
+
+export function hexToRgb(hex: string): [number, number, number] | null {
+  const cleaned = hex.trim().replace(/^#/, "");
+  if (!/^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(cleaned)) return null;
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : cleaned;
+  const num = parseInt(full, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+export function withAlpha(hex: string, alpha: number): string {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return hex;
+  const clamped = Math.max(0, Math.min(1, alpha));
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${clamped.toFixed(2)})`;
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const mapped = [r, g, b].map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * mapped[0] + 0.7152 * mapped[1] + 0.0722 * mapped[2];
+}
+
+export function getContrastRatio(hexA: string, hexB: string): number {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  if (!a || !b) return 1;
+  const l1 = relativeLuminance(a);
+  const l2 = relativeLuminance(b);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+}
+
+export const REMIX_PALETTES = [
+  { pageBg: "#F7F4EE", cardBg: "#FFFFFF", textPrimary: "#1D1B18", accentSwatch: "#1D3C2E" },
+  { pageBg: "#F3EFE9", cardBg: "#FFFDF9", textPrimary: "#241E19", accentSwatch: "#B84C2C" },
+  { pageBg: "#EBF2F7", cardBg: "#FFFFFF", textPrimary: "#122638", accentSwatch: "#186293" },
+  { pageBg: "#EEF3EE", cardBg: "#FAFDF9", textPrimary: "#183024", accentSwatch: "#2F5D46" },
+  { pageBg: "#F2EEF8", cardBg: "#FFFFFF", textPrimary: "#241B35", accentSwatch: "#5A3EA1" },
+  { pageBg: "#111214", cardBg: "#1B1E22", textPrimary: "#F5F3EF", accentSwatch: "#9FE870" },
+  { pageBg: "#191522", cardBg: "#241F30", textPrimary: "#F6F2FA", accentSwatch: "#E6A8D7" },
+  { pageBg: "#FAF4E8", cardBg: "#FFFFFF", textPrimary: "#2E2514", accentSwatch: "#8C6320" },
+];
+
+export const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  KES: "KSh ",
+  NGN: "₦",
+};
+

@@ -70,6 +70,9 @@ const DEMO_SOCIALS: SocialLink[] = [
 export function LandingDemo() {
   const [theme, setTheme] = useState<ThemeId>("minimal-sand");
   const [buttonStyle, setButtonStyle] = useState<ButtonStyle>("rounded");
+  const [rtl, setRtl] = useState(false);
+  const [animKey, setAnimKey] = useState(0);
+  const [frame, setFrame] = useState<"phone" | "card">("phone");
 
   const profile: Profile = {
     id: "demo",
@@ -87,18 +90,41 @@ export function LandingDemo() {
 
   return (
     <div className="flex flex-col items-center">
-      {/* Phone mockup frame */}
-      <div className="relative w-full max-w-[330px] rounded-[42px] border-[8px] border-[#1D1B18] bg-[#1D1B18] p-1 shadow-[0_32px_70px_-24px_rgba(29,27,24,0.38)]">
-        <div className="pointer-events-none absolute top-3 left-1/2 z-10 h-5 w-24 -translate-x-1/2 rounded-full bg-[#1D1B18]" />
-        <div className="preview-scroll h-[560px] w-full overflow-y-auto rounded-[32px]">
+      {/* Preview frame */}
+      {frame === "phone" ? (
+        <div className="relative w-full max-w-[330px] rounded-[42px] border-[8px] border-[#1D1B18] bg-[#1D1B18] p-1 shadow-[0_32px_70px_-24px_rgba(29,27,24,0.38)]">
+          <div className="pointer-events-none absolute top-3 left-1/2 z-10 h-5 w-24 -translate-x-1/2 rounded-full bg-[#1D1B18]" />
+          <div className="preview-scroll h-[560px] w-full overflow-y-auto rounded-[32px]">
+            <ProfileView
+              profile={profile}
+              links={DEMO_LINKS}
+              socials={DEMO_SOCIALS}
+              preview
+              animationKey={animKey}
+              settings={{
+                direction: rtl ? "rtl" : "ltr",
+                animation: "slide-rtl",
+                showLinkPreviewBadge: true,
+              }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="preview-scroll h-[560px] w-full max-w-[360px] overflow-y-auto rounded-3xl border border-[#E5DDD0] shadow-[0_24px_55px_-24px_rgba(29,27,24,0.3)]">
           <ProfileView
             profile={profile}
             links={DEMO_LINKS}
             socials={DEMO_SOCIALS}
             preview
+            animationKey={animKey}
+            settings={{
+              direction: rtl ? "rtl" : "ltr",
+              animation: "slide-rtl",
+              showLinkPreviewBadge: true,
+            }}
           />
         </div>
-      </div>
+      )}
 
       {/* Live theme & button switcher */}
       <div className="mt-5 w-full max-w-[340px] rounded-2xl border border-[#E5DDD0] bg-white/90 p-3.5 shadow-sm backdrop-blur-sm">
@@ -146,6 +172,38 @@ export function LandingDemo() {
               </button>
             ))}
           </div>
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#EFEAE0] pt-3">
+          <div className="flex items-center gap-1">
+            {(["phone", "card"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setFrame(mode)}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium capitalize transition-colors ${
+                  frame === mode
+                    ? "bg-[#1D3C2E] text-white"
+                    : "bg-[#F4EFE6] text-[#5B544B] hover:bg-[#E8E1D4]"
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setRtl((v) => !v);
+              setAnimKey((k) => k + 1);
+            }}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              rtl
+                ? "bg-[#1D3C2E] text-white"
+                : "bg-[#F4EFE6] text-[#5B544B] hover:bg-[#E8E1D4]"
+            }`}
+          >
+            {rtl ? "RTL motion" : "LTR motion"}
+          </button>
         </div>
       </div>
     </div>

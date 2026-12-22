@@ -24,3 +24,57 @@ body {
   background: rgba(29, 27, 24, 0.16);
   border-radius: 9999px;
 }
+
+@keyframes ll-slide-rtl {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ll-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ll-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ll-anim-slide-rtl {
+  animation: ll-slide-rtl 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ll-anim-fade-up {
+  animation: ll-fade-up 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ll-anim-pop-in {
+  animation: ll-pop-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ll-anim-slide-rtl,
+  .ll-anim-fade-up,
+  .ll-anim-pop-in {
+    animation: none;
+  }
+}
+

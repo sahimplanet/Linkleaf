@@ -1,13 +1,43 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BadgeCheck, MapPin, Share2 } from "lucide-react";
-import type { LinkItem, Profile, SocialLink } from "@/lib/types";
-import { getButtonRadius, getTheme } from "@/lib/themes";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  BadgeCheck,
+  CheckCircle2,
+  Eye,
+  MapPin,
+  Share2,
+  ShoppingBag,
+  Sparkles,
+  X,
+} from "lucide-react";
+import type {
+  BackgroundSettings,
+  CreatorSuggestion,
+  DisplayAnimation,
+  LinkItem,
+  Profile,
+  ProfileSettings,
+  ShopItem,
+  ShopOrder,
+  SocialLink,
+  TextDirection,
+  ThemeOverrides,
+} from "@/lib/types";
+import { getButtonRadius, getTheme, hexToRgb, withAlpha } from "@/lib/themes";
+import {
+  formatMoney,
+  generateId,
+  loadExtendedData,
+  saveExtendedData,
+} from "@/lib/extended-store";
 import { getInitials } from "@/lib/validation";
 import { LinkIcon, LinkleafLogo, SocialIcon } from "./icons";
 import { ShareModal } from "./share-modal";
+import { LinkPreviewModal } from "./link-preview-card";
 
 interface ProfileViewProps {
   profile: Profile;
@@ -17,6 +47,18 @@ interface ProfileViewProps {
   preview?: boolean;
   /** Optional public URL used by the Share/QR modal */
   shareUrl?: string;
+  /** Live overrides passed from Studio editor */
+  background?: BackgroundSettings;
+  themeOverrides?: ThemeOverrides;
+  settings?: Partial<ProfileSettings>;
+  shopItems?: ShopItem[];
+  suggestions?: CreatorSuggestion[];
+  /** Increment to replay entrance animations */
+  animationKey?: number;
+  /** Callback when a visitor submits a quick-buy order */
+  onOrderCreated?: (order: ShopOrder) => void;
+  /** Callback when a visitor clicks a suggestion */
+  onSuggestionClick?: (id: string) => void;
 }
 
 export function ProfileView({
@@ -25,14 +67,111 @@ export function ProfileView({
   socials,
   preview = false,
   shareUrl,
+  background,
+  themeOverrides,
+  settings,
+  shopItems,
+  suggestions,
+  animationKey = 0,
+  onOrderCreated,
+  onSuggestionClick,
 }: ProfileViewProps) {
   const [shareOpen, setShareOpen] = useState(false);
-  const theme = getTheme(profile.theme);
+  const [activeSection, setActiveSection] = useState<"links" | "shop" | "apps">("links");
+  const [previewingLink, setPreviewingLink] = useState<LinkItem | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<ShopItem | null>(null);
+  const [buyerName, setBuyerName] = useState("");
+  const [buyerEmail, setBuyerEmail] = useState("");
+  const [buyerNote, setBuyerNote] = useState("");
+  const [orderDone, setOrderDone] = useState(false);
+  const [warningAccepted, setWarningAccepted] = useState(false);
+
+  // Hydrate persisted extended customizations on standalone public profile pages
+  const [storedExt, setStoredExt] = useState<ReturnType<typeof loadExtendedData> | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!preview && !background && !settings && !shopItems && !suggestions) {
+      let active = true;
+      queueMicrotask(() => {
+        if (active) {
+          setStoredExt(loadExtendedData(profile.username, profile));
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [preview, background, settings, shopItems, suggestions, profile]);
+
+  const effectiveBg: BackgroundSettings = background ??
+    storedExt?.background ?? {
+      imageUrl: null,
+      blendMode: "soft-light",
+      overlayOpacity: 0.55,
+      blur: 0,
+      cardOpacity: 0.9,
+    };
+
+  const effectiveOverrides: ThemeOverrides =
+    themeOverrides ?? storedExt?.themeOverrides ?? {};
+
+  const direction: TextDirection =
+    settings?.direction ?? storedExt?.settings.direction ?? "ltr";
+  const animation: DisplayAnimation =
+    settings?.animation ?? storedExt?.settings.animation ?? "none";
+  const showLinkPreviewBadge =
+    settings?.showLinkPreviewBadge ?? storedExt?.settings.showLinkPreviewBadge ?? false;
+  const hideFooterBadge =
+    settings?.hideFooterBadge ?? storedExt?.settings.hideFooterBadge ?? false;
+  const sensitiveWarning =
+    settings?.sensitiveWarning ?? storedExt?.settings.sensitiveWarning ?? false;
+
+  const activeShopItems = (shopItems ?? storedExt?.shopItems ?? []).filter(
+    (item) => item.isActive
+  );
+  const activeSuggestions = (suggestions ?? storedExt?.suggestions ?? []).filter(
+    (item) => item.isActive
+  );
+
+  const baseTheme = getTheme(profile.theme);
+  const theme = {
+    ...baseTheme,
+    pageBg: effectiveOverrides.pageBg || baseTheme.pageBg,
+    textPrimary: effectiveOverrides.textPrimary || baseTheme.textPrimary,
+    accentSwatch: effectiveOverrides.accentSwatch || baseTheme.accentSwatch,
+    iconText: effectiveOverrides.accentSwatch || baseTheme.iconText,
+    cardBg: effectiveOverrides.cardBg || baseTheme.cardBg,
+  };
+
+  const hasCustomBg = Boolean(effectiveBg.imageUrl);
+  const resolvedCardBg = hasCustomBg
+    ? theme.cardBg.startsWith("#")
+      ? withAlpha(theme.cardBg, effectiveBg.cardOpacity)
+      : theme.cardBg
+    : theme.cardBg;
+
+  const pageOverlayRgb = hexToRgb(theme.pageBg) ?? [247, 244, 238];
+  const overlayColor = `rgba(${pageOverlayRgb[0]}, ${pageOverlayRgb[1]}, ${pageOverlayRgb[2]}, ${effectiveBg.overlayOpacity})`;
+
   const radius = getButtonRadius(profile.button_style);
   const isOffsetShadow = profile.button_style === "shadow";
   const visibleLinks = links.filter((l) => l.is_active);
   const displayName = profile.display_name.trim() || `@${profile.username}`;
   const initials = getInitials(displayName, profile.username);
+
+  const animClass =
+    animation === "slide-rtl"
+      ? "ll-anim-slide-rtl"
+      : animation === "fade-up"
+        ? "ll-anim-fade-up"
+        : animation === "pop-in"
+          ? "ll-anim-pop-in"
+          : "";
+
+  const hasMultipleSections =
+    activeShopItems.length > 0 || activeSuggestions.length > 0;
 
   const handleTrackClick = (link: LinkItem) => {
     if (preview) return;
@@ -57,26 +196,125 @@ export function ProfileView({
     }
   };
 
+  const handleSubmitOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct || !buyerName.trim() || !buyerEmail.trim()) return;
+
+    const order: ShopOrder = {
+      id: generateId("ord"),
+      itemId: selectedProduct.id,
+      itemTitle: selectedProduct.title,
+      buyerName: buyerName.trim(),
+      buyerEmail: buyerEmail.trim(),
+      amount: selectedProduct.price,
+      currency: selectedProduct.currency,
+      note: buyerNote.trim(),
+      createdAt: new Date().toISOString(),
+    };
+
+    if (onOrderCreated) {
+      onOrderCreated(order);
+    } else if (typeof window !== "undefined") {
+      const current = loadExtendedData(profile.username, profile);
+      const updated = {
+        ...current,
+        orders: [order, ...current.orders],
+        shopItems: current.shopItems.map((it) =>
+          it.id === selectedProduct.id
+            ? { ...it, salesCount: it.salesCount + 1 }
+            : it
+        ),
+      };
+      saveExtendedData(profile.username, updated);
+      setStoredExt(updated);
+    }
+
+    setOrderDone(true);
+    setBuyerName("");
+    setBuyerEmail("");
+    setBuyerNote("");
+  };
+
   const resolvedShareUrl =
     shareUrl ||
     (typeof window !== "undefined"
       ? `${window.location.origin}/${profile.username}`
       : `/${profile.username}`);
 
+  if (sensitiveWarning && !preview && !warningAccepted) {
+    return (
+      <div
+        className="flex min-h-screen items-center justify-center p-6 text-center"
+        style={{ backgroundColor: theme.pageBg, color: theme.textPrimary }}
+      >
+        <div
+          className="max-w-sm rounded-3xl border p-8 shadow-sm"
+          style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
+        >
+          <AlertTriangle
+            className="mx-auto h-7 w-7"
+            style={{ color: theme.accentSwatch }}
+          />
+          <h1 className="mt-4 font-serif text-2xl font-semibold">Content notice</h1>
+          <p className="mt-2 text-sm" style={{ color: theme.textSecondary }}>
+            @{profile.username} marked this profile with a viewer discretion notice.
+          </p>
+          <button
+            type="button"
+            onClick={() => setWarningAccepted(true)}
+            className="mt-6 rounded-full px-6 py-2.5 text-sm font-medium text-white"
+            style={{ backgroundColor: theme.accentSwatch }}
+          >
+            Continue to profile
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
+      dir={direction}
       className={
         preview
-          ? "relative flex min-h-full w-full flex-col justify-between px-5 py-8 transition-colors duration-300"
-          : "relative flex min-h-screen w-full flex-col justify-between px-4 py-10 sm:px-6 sm:py-14 transition-colors duration-300"
+          ? "relative flex min-h-full w-full flex-col justify-between overflow-hidden px-5 py-8 transition-colors duration-300"
+          : "relative flex min-h-screen w-full flex-col justify-between overflow-hidden px-4 py-10 transition-colors duration-300 sm:px-6 sm:py-14"
       }
       style={{
         backgroundColor: theme.pageBg,
-        backgroundImage: theme.pageBgStyle,
+        backgroundImage: effectiveOverrides.pageBg ? undefined : theme.pageBgStyle,
         color: theme.textPrimary,
       }}
     >
-      <div className={preview ? "mx-auto w-full" : "mx-auto w-full max-w-[560px]"}>
+      {/* Blended uploaded background image layer */}
+      {hasCustomBg && effectiveBg.imageUrl && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat transition-all duration-300"
+            style={{
+              backgroundImage: `url("${effectiveBg.imageUrl}")`,
+              filter: effectiveBg.blur > 0 ? `blur(${effectiveBg.blur}px)` : undefined,
+              transform: effectiveBg.blur > 0 ? "scale(1.06)" : undefined,
+              mixBlendMode: effectiveBg.blendMode,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{ backgroundColor: overlayColor }}
+          />
+        </>
+      )}
+
+      <div
+        key={`${animationKey}-${animation}-${direction}`}
+        className={
+          preview
+            ? "relative z-10 mx-auto w-full"
+            : "relative z-10 mx-auto w-full max-w-[560px]"
+        }
+      >
         {/* Top share button */}
         <div className="mb-4 flex items-center justify-end">
           {!preview ? (
@@ -84,7 +322,7 @@ export function ProfileView({
               type="button"
               onClick={() => setShareOpen(true)}
               aria-label="Share profile"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border transition-transform hover:scale-105 active:scale-95"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-sm transition-transform hover:scale-105 active:scale-95"
               style={{
                 backgroundColor: theme.badgeBg,
                 borderColor: theme.cardBorder,
@@ -95,7 +333,7 @@ export function ProfileView({
             </button>
           ) : (
             <div
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm"
               style={{
                 backgroundColor: theme.badgeBg,
                 borderColor: theme.cardBorder,
@@ -108,7 +346,10 @@ export function ProfileView({
         </div>
 
         {/* Profile Header */}
-        <header className="flex flex-col items-center text-center">
+        <header
+          className={`flex flex-col items-center text-center ${animClass}`}
+          style={animClass ? { animationDelay: "0ms" } : undefined}
+        >
           <div
             className="relative mb-4 overflow-hidden rounded-full border-2 shadow-sm transition-all"
             style={{
@@ -162,7 +403,7 @@ export function ProfileView({
 
           {profile.location?.trim() && (
             <span
-              className="mt-2.5 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium"
+              className="mt-2.5 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium backdrop-blur-xs"
               style={{
                 backgroundColor: theme.pillBg,
                 color: theme.pillText,
@@ -197,9 +438,14 @@ export function ProfileView({
                   rel="noopener noreferrer"
                   onClick={preview ? (e) => e.preventDefault() : undefined}
                   aria-label={social.platform}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border transition-transform hover:-translate-y-0.5 hover:scale-105"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-sm transition-transform hover:-translate-y-0.5 hover:scale-105"
                   style={{
-                    backgroundColor: theme.socialBg,
+                    backgroundColor: hasCustomBg
+                      ? withAlpha(
+                          theme.socialBg.startsWith("#") ? theme.socialBg : "#FFFFFF",
+                          Math.min(1, effectiveBg.cardOpacity + 0.05)
+                        )
+                      : theme.socialBg,
                     borderColor: theme.cardBorder,
                     color: theme.socialText,
                   }}
@@ -211,132 +457,378 @@ export function ProfileView({
           )}
         </header>
 
-        {/* Link cards */}
-        <section className={preview ? "mt-6 space-y-2.5" : "mt-8 space-y-3.5"} aria-label="Links">
-          {visibleLinks.length === 0 ? (
+        {/* Optional section switcher when creator has Shop or App Suggestions */}
+        {hasMultipleSections && (
+          <div className="mt-6 flex justify-center">
             <div
-              className="border border-dashed px-6 py-8 text-center text-sm"
+              className="inline-flex items-center gap-1 rounded-full border p-1 backdrop-blur-sm"
               style={{
-                borderRadius: radius,
-                borderColor: theme.cardBorder,
-                color: theme.textSecondary,
                 backgroundColor: theme.badgeBg,
+                borderColor: theme.cardBorder,
               }}
             >
-              {preview
-                ? "Your active links will appear here."
-                : "No links published yet."}
+              <button
+                type="button"
+                onClick={() => setActiveSection("links")}
+                className="rounded-full px-3.5 py-1 text-xs font-medium transition-colors"
+                style={{
+                  backgroundColor:
+                    activeSection === "links" ? theme.accentSwatch : "transparent",
+                  color: activeSection === "links" ? "#FFFFFF" : theme.textSecondary,
+                }}
+              >
+                Links
+              </button>
+              {activeShopItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("shop")}
+                  className="inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-medium transition-colors"
+                  style={{
+                    backgroundColor:
+                      activeSection === "shop" ? theme.accentSwatch : "transparent",
+                    color: activeSection === "shop" ? "#FFFFFF" : theme.textSecondary,
+                  }}
+                >
+                  <ShoppingBag className="h-3 w-3" />
+                  Shop
+                </button>
+              )}
+              {activeSuggestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("apps")}
+                  className="inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-medium transition-colors"
+                  style={{
+                    backgroundColor:
+                      activeSection === "apps" ? theme.accentSwatch : "transparent",
+                    color: activeSection === "apps" ? "#FFFFFF" : theme.textSecondary,
+                  }}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Apps
+                </button>
+              )}
             </div>
-          ) : (
-            visibleLinks.map((link) => (
+          </div>
+        )}
+
+        {/* LINKS SECTION */}
+        {activeSection === "links" && (
+          <section
+            className={preview ? "mt-6 space-y-2.5" : "mt-8 space-y-3.5"}
+            aria-label="Links"
+          >
+            {visibleLinks.length === 0 ? (
+              <div
+                className={`border border-dashed px-6 py-8 text-center text-sm backdrop-blur-sm ${animClass}`}
+                style={{
+                  borderRadius: radius,
+                  borderColor: theme.cardBorder,
+                  color: theme.textSecondary,
+                  backgroundColor: theme.badgeBg,
+                }}
+              >
+                {preview
+                  ? "Your active links will appear here."
+                  : "No links published yet."}
+              </div>
+            ) : (
+              visibleLinks.map((link, index) => (
+                <div
+                  key={link.id}
+                  className={`group relative flex items-center justify-between gap-2 border backdrop-blur-sm transition-all duration-200 ${animClass} ${
+                    preview ? "px-3.5 py-3" : "px-4 py-3.5 sm:px-5 sm:py-4"
+                  } ${
+                    isOffsetShadow
+                      ? "hover:-translate-x-0.5 hover:-translate-y-0.5"
+                      : "hover:-translate-y-0.5 hover:shadow-md"
+                  }`}
+                  style={{
+                    animationDelay: animClass ? `${80 + index * 65}ms` : undefined,
+                    borderRadius: radius,
+                    backgroundColor: resolvedCardBg,
+                    borderColor: isOffsetShadow
+                      ? theme.shadowColor
+                      : theme.cardBorder,
+                    borderWidth: isOffsetShadow ? "1.5px" : "1px",
+                    boxShadow: isOffsetShadow
+                      ? `3px 3px 0px ${theme.shadowColor}`
+                      : "0 1px 2px rgba(0,0,0,0.03)",
+                    color: theme.textPrimary,
+                  }}
+                >
+                  <a
+                    href={link.url}
+                    target={link.url.startsWith("mailto:") ? undefined : "_blank"}
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      if (preview) {
+                        e.preventDefault();
+                        return;
+                      }
+                      handleTrackClick(link);
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-3.5"
+                  >
+                    <div
+                      className={`flex shrink-0 items-center justify-center transition-transform group-hover:scale-105 ${
+                        preview ? "h-9 w-9" : "h-10 w-10"
+                      }`}
+                      style={{
+                        borderRadius:
+                          profile.button_style === "pill" ? "9999px" : "10px",
+                        backgroundColor: theme.iconBg,
+                        color: theme.iconText,
+                      }}
+                    >
+                      <LinkIcon
+                        name={link.icon}
+                        className={preview ? "h-4 w-4" : "h-[18px] w-[18px]"}
+                      />
+                    </div>
+                    <div
+                      className={`min-w-0 flex-1 ${
+                        direction === "rtl" ? "text-right" : "text-left"
+                      }`}
+                    >
+                      <div
+                        className={`truncate font-medium ${
+                          preview ? "text-[13px]" : "text-[15px]"
+                        }`}
+                      >
+                        {link.title}
+                      </div>
+                      {link.description?.trim() && (
+                        <div
+                          className={`truncate ${
+                            preview ? "text-[11px]" : "text-xs"
+                          }`}
+                          style={{ color: theme.cardSubtext }}
+                        >
+                          {link.description.trim()}
+                        </div>
+                      )}
+                    </div>
+                  </a>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    {showLinkPreviewBadge && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewingLink(link)}
+                        aria-label={`Preview ${link.title}`}
+                        title="Preview link"
+                        className="rounded-full p-1.5 opacity-60 transition-opacity hover:bg-black/5 hover:opacity-100"
+                        style={{ color: theme.cardSubtext }}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <a
+                      href={link.url}
+                      target={link.url.startsWith("mailto:") ? undefined : "_blank"}
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        if (preview) {
+                          e.preventDefault();
+                          return;
+                        }
+                        handleTrackClick(link);
+                      }}
+                      aria-label={`Open ${link.title}`}
+                      className="p-0.5"
+                    >
+                      <ArrowUpRight
+                        className="h-4 w-4 opacity-50 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
+                        style={{ color: theme.cardSubtext }}
+                      />
+                    </a>
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+        )}
+
+        {/* SHOP SECTION */}
+        {activeSection === "shop" && (
+          <section
+            className={preview ? "mt-6 grid gap-2.5" : "mt-8 grid gap-3.5 sm:grid-cols-2"}
+            aria-label="Shop"
+          >
+            {activeShopItems.map((item, idx) => (
+              <div
+                key={item.id}
+                className={`overflow-hidden border backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${animClass}`}
+                style={{
+                  animationDelay: animClass ? `${60 + idx * 65}ms` : undefined,
+                  borderRadius: radius,
+                  backgroundColor: resolvedCardBg,
+                  borderColor: theme.cardBorder,
+                  color: theme.textPrimary,
+                }}
+              >
+                {item.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={item.imageUrl}
+                    alt={item.title}
+                    className="h-32 w-full object-cover"
+                  />
+                ) : (
+                  <div
+                    className="flex h-24 w-full items-center justify-center"
+                    style={{ backgroundColor: theme.iconBg, color: theme.accentSwatch }}
+                  >
+                    <ShoppingBag className="h-7 w-7 opacity-70" />
+                  </div>
+                )}
+                <div className={`p-3.5 ${direction === "rtl" ? "text-right" : "text-left"}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold">{item.title}</div>
+                      <div className="text-[11px]" style={{ color: theme.cardSubtext }}>
+                        {item.category}
+                      </div>
+                    </div>
+                    <span
+                      className="shrink-0 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold"
+                      style={{
+                        backgroundColor: theme.pillBg,
+                        color: theme.pillText,
+                      }}
+                    >
+                      {formatMoney(item.price, item.currency)}
+                    </span>
+                  </div>
+                  {item.description && (
+                    <p
+                      className="mt-1.5 line-clamp-2 text-xs leading-relaxed"
+                      style={{ color: theme.cardSubtext }}
+                    >
+                      {item.description}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (item.checkoutUrl && !preview) {
+                        window.open(item.checkoutUrl, "_blank", "noopener,noreferrer");
+                        return;
+                      }
+                      setOrderDone(false);
+                      setSelectedProduct(item);
+                    }}
+                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
+                    style={{ backgroundColor: theme.accentSwatch }}
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    {item.checkoutUrl ? "Buy now" : "Order on the go"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {/* CREATOR APP SUGGESTIONS SECTION */}
+        {activeSection === "apps" && (
+          <section className={preview ? "mt-6 space-y-2.5" : "mt-8 space-y-3"} aria-label="App suggestions">
+            {activeSuggestions.map((app, idx) => (
               <a
-                key={link.id}
-                href={link.url}
-                target={link.url.startsWith("mailto:") ? undefined : "_blank"}
+                key={app.id}
+                href={app.url}
+                target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => {
                   if (preview) {
                     e.preventDefault();
                     return;
                   }
-                  handleTrackClick(link);
+                  onSuggestionClick?.(app.id);
                 }}
-                className={`group flex items-center justify-between gap-3 border transition-all duration-200 ${
-                  preview ? "px-3.5 py-3" : "px-4 py-3.5 sm:px-5 sm:py-4"
-                } ${
-                  isOffsetShadow
-                    ? "hover:-translate-x-0.5 hover:-translate-y-0.5"
-                    : "hover:-translate-y-0.5 hover:shadow-md"
-                }`}
+                className={`group flex items-center justify-between gap-3 border p-3.5 backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${animClass}`}
                 style={{
+                  animationDelay: animClass ? `${60 + idx * 60}ms` : undefined,
                   borderRadius: radius,
-                  backgroundColor: theme.cardBg,
-                  borderColor: isOffsetShadow
-                    ? theme.shadowColor
-                    : theme.cardBorder,
-                  borderWidth: isOffsetShadow ? "1.5px" : "1px",
-                  boxShadow: isOffsetShadow
-                    ? `3px 3px 0px ${theme.shadowColor}`
-                    : "0 1px 2px rgba(0,0,0,0.03)",
-                  color: theme.cardText,
+                  backgroundColor: resolvedCardBg,
+                  borderColor: theme.cardBorder,
+                  color: theme.textPrimary,
                 }}
               >
-                <div className="flex min-w-0 items-center gap-3.5">
+                <div className="flex min-w-0 items-center gap-3">
                   <div
-                    className={`flex shrink-0 items-center justify-center transition-transform group-hover:scale-105 ${
-                      preview ? "h-9 w-9" : "h-10 w-10"
-                    }`}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center"
                     style={{
-                      borderRadius:
-                        profile.button_style === "pill" ? "9999px" : "10px",
+                      borderRadius: "10px",
                       backgroundColor: theme.iconBg,
-                      color: theme.iconText,
+                      color: theme.accentSwatch,
                     }}
                   >
-                    <LinkIcon
-                      name={link.icon}
-                      className={preview ? "h-4 w-4" : "h-[18px] w-[18px]"}
-                    />
+                    <LinkIcon name={app.icon} className="h-4 w-4" />
                   </div>
-                  <div className="min-w-0 text-left">
-                    <div
-                      className={`truncate font-medium ${
-                        preview ? "text-[13px]" : "text-[15px]"
-                      }`}
-                    >
-                      {link.title}
+                  <div className={`min-w-0 ${direction === "rtl" ? "text-right" : "text-left"}`}>
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-semibold">{app.name}</span>
+                      {app.tag && (
+                        <span
+                          className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: theme.pillBg,
+                            color: theme.pillText,
+                          }}
+                        >
+                          {app.tag}
+                        </span>
+                      )}
                     </div>
-                    {link.description?.trim() && (
-                      <div
-                        className={`truncate ${
-                          preview ? "text-[11px]" : "text-xs"
-                        }`}
-                        style={{ color: theme.cardSubtext }}
-                      >
-                        {link.description.trim()}
-                      </div>
-                    )}
+                    <p
+                      className="truncate text-xs"
+                      style={{ color: theme.cardSubtext }}
+                    >
+                      {app.note || app.category}
+                    </p>
                   </div>
                 </div>
-                <ArrowUpRight
-                  className="h-4 w-4 shrink-0 opacity-50 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
-                  style={{ color: theme.cardSubtext }}
-                />
+                <ArrowUpRight className="h-4 w-4 shrink-0 opacity-50 group-hover:opacity-100" />
               </a>
-            ))
-          )}
-        </section>
+            ))}
+          </section>
+        )}
       </div>
 
       {/* Footer badge */}
-      <footer className="mt-10 flex justify-center">
-        {preview ? (
-          <div
-            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium"
-            style={{
-              backgroundColor: theme.badgeBg,
-              borderColor: theme.cardBorder,
-              color: theme.badgeText,
-            }}
-          >
-            <LinkleafLogo className="h-3.5 w-3.5" />
-            <span>linkleaf</span>
-          </div>
-        ) : (
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium backdrop-blur-sm transition-transform hover:scale-105"
-            style={{
-              backgroundColor: theme.badgeBg,
-              borderColor: theme.cardBorder,
-              color: theme.badgeText,
-            }}
-          >
-            <LinkleafLogo className="h-4 w-4" />
-            <span>Create your Linkleaf</span>
-          </Link>
-        )}
-      </footer>
+      {!hideFooterBadge && (
+        <footer className="relative z-10 mt-10 flex justify-center">
+          {preview ? (
+            <div
+              className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-sm"
+              style={{
+                backgroundColor: theme.badgeBg,
+                borderColor: theme.cardBorder,
+                color: theme.badgeText,
+              }}
+            >
+              <LinkleafLogo className="h-3.5 w-3.5" />
+              <span>linkleaf</span>
+            </div>
+          ) : (
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium backdrop-blur-sm transition-transform hover:scale-105"
+              style={{
+                backgroundColor: theme.badgeBg,
+                borderColor: theme.cardBorder,
+                color: theme.badgeText,
+              }}
+            >
+              <LinkleafLogo className="h-4 w-4" />
+              <span>Create your Linkleaf</span>
+            </Link>
+          )}
+        </footer>
+      )}
 
       {!preview && (
         <ShareModal
@@ -346,6 +838,103 @@ export function ProfileView({
           username={profile.username}
           displayName={displayName}
         />
+      )}
+
+      {previewingLink && (
+        <LinkPreviewModal
+          open={Boolean(previewingLink)}
+          onClose={() => setPreviewingLink(null)}
+          url={previewingLink.url}
+          title={previewingLink.title}
+          description={previewingLink.description}
+          icon={previewingLink.icon}
+          themeId={profile.theme}
+          buttonStyle={profile.button_style}
+          themeOverrides={effectiveOverrides}
+        />
+      )}
+
+      {/* Quick-buy order modal */}
+      {selectedProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedProduct(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl border border-[#E5DDD0] bg-[#FAF8F4] p-6 text-[#1D1B18] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-serif text-xl font-semibold">
+                  {selectedProduct.title}
+                </h3>
+                <p className="mt-0.5 font-mono text-xs text-[#2F5D46]">
+                  {formatMoney(selectedProduct.price, selectedProduct.currency)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedProduct(null)}
+                className="rounded-full p-1.5 text-[#6B6358] hover:bg-[#EAE4D8]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {orderDone ? (
+              <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center text-emerald-900">
+                <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-700" />
+                <div className="mt-2 text-sm font-semibold">Order request sent!</div>
+                <p className="mt-1 text-xs text-emerald-800">
+                  @{profile.username} received your order and will follow up by email.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProduct(null)}
+                  className="mt-4 rounded-full bg-[#1D3C2E] px-4 py-1.5 text-xs font-medium text-white"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitOrder} className="mt-4 space-y-3">
+                <input
+                  type="text"
+                  required
+                  value={buyerName}
+                  onChange={(e) => setBuyerName(e.target.value)}
+                  placeholder="Your name"
+                  className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2 text-sm focus:border-[#1D3C2E] focus:outline-none"
+                />
+                <input
+                  type="email"
+                  required
+                  value={buyerEmail}
+                  onChange={(e) => setBuyerEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2 text-sm focus:border-[#1D3C2E] focus:outline-none"
+                />
+                <textarea
+                  rows={2}
+                  value={buyerNote}
+                  onChange={(e) => setBuyerNote(e.target.value)}
+                  placeholder="Optional note or quantity"
+                  className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2 text-sm focus:border-[#1D3C2E] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#1D3C2E] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#27513E]"
+                >
+                  <ShoppingBag className="h-4 w-4" />
+                  Place order ({formatMoney(selectedProduct.price, selectedProduct.currency)})
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
