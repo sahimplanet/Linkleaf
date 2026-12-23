@@ -15,7 +15,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Save,
   ShoppingBag,
   Sparkles,
   Trash2,
@@ -42,6 +41,7 @@ import {
   BLEND_MODE_OPTIONS,
   LINK_ICON_OPTIONS,
 } from "@/lib/themes";
+import { ACCOUNT_DOCS_URL } from "@/lib/external-links";
 import {
   formatMoney,
   generateId,
@@ -1402,6 +1402,34 @@ export function SettingsTab({
           </button>
         </div>
       </div>
+
+      {/* Privacy Policy & Terms */}
+      <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
+        <h2 className="text-sm font-semibold text-[#1D1B18]">Privacy Policy & Terms</h2>
+        <p className="mt-0.5 text-xs text-[#615A50]">
+          Review Linkleaf&apos;s privacy policy, terms of service, and account documentation.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <a
+            href={ACCOUNT_DOCS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD6C7] bg-[#FAF8F4] px-4 py-2 text-xs font-medium text-[#1D1B18] hover:bg-[#EFEAE0]"
+          >
+            Privacy Policy
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          <a
+            href={ACCOUNT_DOCS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD6C7] bg-[#FAF8F4] px-4 py-2 text-xs font-medium text-[#1D1B18] hover:bg-[#EFEAE0]"
+          >
+            Terms of Service
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1413,7 +1441,6 @@ export function AccountTab({
   userEmail,
   username,
   supabaseConfigured,
-  onUpdatePassword,
   onSignOutLocal,
   onResetWorkspace,
   notify,
@@ -1426,37 +1453,7 @@ export function AccountTab({
   onResetWorkspace?: () => void;
   notify: NotifyFn;
 }) {
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [savingPw, setSavingPw] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPassword.length < 6) {
-      notify("Password must be at least 6 characters.", "error");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      notify("Passwords do not match.", "error");
-      return;
-    }
-    if (!onUpdatePassword) {
-      notify("Password updates require a connected Supabase project.", "error");
-      return;
-    }
-    setSavingPw(true);
-    try {
-      await onUpdatePassword(newPassword);
-      setNewPassword("");
-      setConfirmPassword("");
-      notify("Password updated");
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Could not update password.", "error");
-    } finally {
-      setSavingPw(false);
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -1465,7 +1462,7 @@ export function AccountTab({
           Account
         </h1>
         <p className="text-sm text-[#615A50]">
-          Manage your sign-in credentials, connected workspace, and session.
+          Manage your sign-in credentials, username, policies, and session.
         </p>
       </div>
 
@@ -1480,54 +1477,85 @@ export function AccountTab({
               @{username} · {supabaseConfigured ? "Supabase Auth" : "Local Studio Workspace"}
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF4EE] px-3 py-1 text-xs font-medium text-[#1D3C2E]">
-            <Check className="h-3.5 w-3.5" />
-            Creator plan
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={ACCOUNT_DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD6C7] bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-medium text-[#1D1B18] transition-colors hover:bg-[#EFEAE0]"
+            >
+              Change username
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF4EE] px-3 py-1 text-xs font-medium text-[#1D3C2E]">
+              <Check className="h-3.5 w-3.5" />
+              Creator plan
+            </span>
+          </div>
         </div>
       </div>
 
-      <form
-        onSubmit={handlePasswordSubmit}
-        className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs"
-      >
+      <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-[#2F5D46]" />
-          <h2 className="text-sm font-semibold text-[#1D1B18]">Change password</h2>
+          <h2 className="text-sm font-semibold text-[#1D1B18]">
+            Password & recovery
+          </h2>
         </div>
-        <div className="mt-4 grid gap-3.5 sm:grid-cols-2">
-          <input
-            type="password"
-            minLength={6}
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="New password (min 6 chars)"
-            className="w-full rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3.5 py-2.5 text-sm focus:border-[#1D3C2E] focus:bg-white focus:outline-none"
-          />
-          <input
-            type="password"
-            minLength={6}
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            placeholder="Confirm new password"
-            className="w-full rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3.5 py-2.5 text-sm focus:border-[#1D3C2E] focus:bg-white focus:outline-none"
-          />
-        </div>
-        <div className="mt-4 flex justify-end">
-          <button
-            type="submit"
-            disabled={savingPw || !supabaseConfigured}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#1D3C2E] px-5 py-2 text-xs font-medium text-white hover:bg-[#27513E] disabled:opacity-50"
+        <p className="mt-1.5 text-xs leading-relaxed text-[#615A50]">
+          To change your password or reset a forgotten password, continue to the
+          Linkleaf account and documentation portal.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <a
+            href={ACCOUNT_DOCS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#1D3C2E] px-5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#27513E]"
           >
-            {savingPw ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Save className="h-3.5 w-3.5" />
-            )}
-            Update password
-          </button>
+            Change password
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          <a
+            href={ACCOUNT_DOCS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD6C7] bg-[#FAF8F4] px-4 py-2 text-xs font-medium text-[#1D1B18] transition-colors hover:bg-[#EFEAE0]"
+          >
+            Forgot password
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
         </div>
-      </form>
+      </div>
+
+      <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
+        <h2 className="text-sm font-semibold text-[#1D1B18]">
+          Privacy Policy & Terms
+        </h2>
+        <p className="mt-1 text-xs leading-relaxed text-[#615A50]">
+          View our privacy policy, terms of service, and help documentation.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <a
+            href={ACCOUNT_DOCS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD6C7] bg-[#FAF8F4] px-4 py-2 text-xs font-medium text-[#1D1B18] transition-colors hover:bg-[#EFEAE0]"
+          >
+            Privacy Policy
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          <a
+            href={ACCOUNT_DOCS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD6C7] bg-[#FAF8F4] px-4 py-2 text-xs font-medium text-[#1D1B18] transition-colors hover:bg-[#EFEAE0]"
+          >
+            Terms of Service
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      </div>
 
       <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
         <h2 className="text-sm font-semibold text-[#1D1B18]">Session & reset</h2>

@@ -15,6 +15,7 @@ import { createClient } from "@/lib/supabase/server";
 import { LinkleafLogo } from "@/components/icons";
 import { LandingDemo } from "@/components/landing-demo";
 import { FaqAccordion } from "@/components/faq-accordion";
+import { ACCOUNT_DOCS_URL } from "@/lib/external-links";
 
 export default async function HomePage() {
   let isSignedIn = false;
@@ -436,6 +437,36 @@ export default async function HomePage() {
                       Connectors
                     </Link>
                   </li>
+                  <li>
+                    <a
+                      href={ACCOUNT_DOCS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-[#1E2330]"
+                    >
+                      Forgot password
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href={ACCOUNT_DOCS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-[#1E2330]"
+                    >
+                      Privacy Policy
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href={ACCOUNT_DOCS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-[#1E2330]"
+                    >
+                      Terms of Service
+                    </a>
+                  </li>
                 </ul>
               </div>
               <div>
@@ -467,9 +498,25 @@ export default async function HomePage() {
                   Get started for free
                 </Link>
               </div>
-              <p className="text-xs text-[#6C717D]">
-                © {new Date().getFullYear()} Linkleaf. All rights reserved.
-              </p>
+              <div className="flex flex-wrap items-center gap-4 text-xs text-[#6C717D]">
+                <a
+                  href={ACCOUNT_DOCS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#1E2330] hover:underline"
+                >
+                  Privacy Policy
+                </a>
+                <a
+                  href={ACCOUNT_DOCS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#1E2330] hover:underline"
+                >
+                  Terms
+                </a>
+                <span>© {new Date().getFullYear()} Linkleaf. All rights reserved.</span>
+              </div>
             </div>
           </footer>
         </section>

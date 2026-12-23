@@ -12,6 +12,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { normalizeUsername, validateUsernameFormat } from "@/lib/validation";
 import { calculateAgeFromDob, validateTeenAge14to18 } from "@/lib/age-validation";
+import { ACCOUNT_DOCS_URL } from "@/lib/external-links";
 
 interface AuthFormProps {
   mode: "login" | "signup";
@@ -425,12 +426,24 @@ export function AuthForm({
       </div>
 
       <div>
-        <label
-          htmlFor="password"
-          className="mb-1.5 block text-xs font-medium text-[#4B443B]"
-        >
-          Password
-        </label>
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <label
+            htmlFor="password"
+            className="block text-xs font-medium text-[#4B443B]"
+          >
+            Password
+          </label>
+          {mode === "login" && (
+            <a
+              href={ACCOUNT_DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-medium text-[#1D3C2E] underline underline-offset-4 hover:text-[#2F5D46]"
+            >
+              Forgot password?
+            </a>
+          )}
+        </div>
         <input
           id="password"
           name="password"
@@ -485,6 +498,28 @@ export function AuthForm({
             </Link>
           </>
         )}
+      </p>
+
+      <p className="text-center text-[11px] leading-relaxed text-[#7A7165]">
+        By continuing, you agree to Linkleaf&apos;s{" "}
+        <a
+          href={ACCOUNT_DOCS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-[#1D3C2E] underline underline-offset-2 hover:text-[#2F5D46]"
+        >
+          Terms
+        </a>{" "}
+        and{" "}
+        <a
+          href={ACCOUNT_DOCS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-[#1D3C2E] underline underline-offset-2 hover:text-[#2F5D46]"
+        >
+          Privacy Policy
+        </a>
+        .
       </p>
     </form>
   );

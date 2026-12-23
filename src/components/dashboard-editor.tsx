@@ -95,6 +95,7 @@ import {
 import { CeoTagCard, MessagesTab, ToolsTab } from "./creator-hub-tabs";
 import { AutoFaviconBadge, detectPlatformFromUrl } from "./auto-favicon";
 import { VerificationApplicationModal } from "./verification-application-modal";
+import { ACCOUNT_DOCS_URL } from "@/lib/external-links";
 
 type TabId =
   | "links"
@@ -1467,24 +1468,41 @@ export function DashboardEditor({
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-[#4B443B]">
-                      Username handle
-                    </label>
-                    <div className="flex items-center rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3.5 py-2.5 focus-within:border-[#1D3C2E] focus-within:bg-white">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label className="block text-xs font-medium text-[#4B443B]">
+                        Username handle
+                      </label>
+                      <a
+                        href={ACCOUNT_DOCS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#1D3C2E] underline underline-offset-4 hover:text-[#2F5D46]"
+                      >
+                        Change username
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                    <div className="flex items-center rounded-xl border border-[#D8CFC0] bg-[#EFEAE0]/60 px-3.5 py-2.5 text-[#5C554B]">
                       <span className="font-mono text-sm text-[#7A7165]">@</span>
                       <input
                         type="text"
-                        required
+                        readOnly
                         value={profile.username}
-                        onChange={(e) =>
-                          setProfile((prev) => ({
-                            ...prev,
-                            username: normalizeUsername(e.target.value),
-                          }))
-                        }
-                        className="w-full bg-transparent pl-1 font-mono text-sm focus:outline-none"
+                        className="w-full cursor-not-allowed bg-transparent pl-1 font-mono text-sm focus:outline-none"
                       />
                     </div>
+                    <p className="mt-1 text-[11px] text-[#7A7165]">
+                      To change your username, visit the{" "}
+                      <a
+                        href={ACCOUNT_DOCS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-[#1D3C2E] underline underline-offset-2 hover:text-[#2F5D46]"
+                      >
+                        account portal
+                      </a>
+                      .
+                    </p>
                   </div>
                   <div className="sm:col-span-2">
                     <div className="mb-1.5 flex items-center justify-between">
