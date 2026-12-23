@@ -247,6 +247,22 @@ export interface AutoReplyRule {
   createdAt: string;
 }
 
+export interface VerificationApplication {
+  fullName: string;
+  dateOfBirth: string; // YYYY-MM-DD (must be 14–18)
+  tiktokUrl: string; // Required
+  tiktokFollowers: string;
+  instagramUrl: string;
+  instagramFollowers: string;
+  facebookUrl: string;
+  facebookFollowers: string;
+  youtubeUrl: string;
+  youtubeSubscribers: string;
+  reason: string;
+  status: "draft" | "pending" | "approved" | "rejected";
+  submittedAt: string | null;
+}
+
 export interface CeoTagMeta {
   enabled: boolean;
   title: string;
@@ -269,6 +285,7 @@ export interface ExtendedProfileData {
   scheduledPosts: ScheduledPost[];
   autoReplies: AutoReplyRule[];
   ceoTag: CeoTagMeta;
+  verificationApplication: VerificationApplication | null;
   suggestions: CreatorSuggestion[];
   connectors: ConnectorConfig[];
   vizPrefs: VisualizationPrefs;

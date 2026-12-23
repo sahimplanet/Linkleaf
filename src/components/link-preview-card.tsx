@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ArrowUpRight, ExternalLink, Globe, Loader2, X } from "lucide-react";
 import type { ButtonStyle, LinkPreviewMeta, ThemeId, ThemeOverrides } from "@/lib/types";
 import { getButtonRadius, getTheme } from "@/lib/themes";
-import { LinkIcon } from "./icons";
+import { AutoFaviconBadge, detectPlatformFromUrl } from "./auto-favicon";
 
 interface LinkPreviewModalProps {
   open: boolean;
@@ -145,16 +145,14 @@ export function LinkPreviewModal({
               }}
             >
               <div className="flex min-w-0 items-center gap-3">
-                <div
-                  className="flex h-10 w-10 shrink-0 items-center justify-center"
-                  style={{
-                    borderRadius: buttonStyle === "pill" ? "9999px" : "10px",
-                    backgroundColor: theme.iconBg,
-                    color: theme.accentSwatch,
-                  }}
-                >
-                  <LinkIcon name={icon} className="h-4 w-4" />
-                </div>
+                <AutoFaviconBadge
+                  url={url}
+                  fallbackIcon={icon}
+                  size="md"
+                  rounded={buttonStyle === "pill" ? "9999px" : "10px"}
+                  defaultBg={theme.iconBg}
+                  defaultColor={theme.accentSwatch}
+                />
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium">{title || "Untitled link"}</div>
                   {description && (
@@ -200,16 +198,30 @@ export function LinkPreviewModal({
               )}
               <div className="p-4">
                 <div className="flex items-center gap-2 text-xs text-[#6B6358]">
-                  {meta?.favicon ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={meta.favicon}
-                      alt=""
-                      className="h-4 w-4 rounded-xs"
-                    />
-                  ) : (
-                    <Globe className="h-3.5 w-3.5" />
-                  )}
+                  {(() => {
+                    const detected = detectPlatformFromUrl(url);
+                    if (detected) {
+                      return (
+                        <AutoFaviconBadge
+                          url={url}
+                          fallbackIcon={icon}
+                          size="sm"
+                          rounded="8px"
+                        />
+                      );
+                    }
+                    if (meta?.favicon) {
+                      return (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={meta.favicon}
+                          alt=""
+                          className="h-4 w-4 rounded-xs"
+                        />
+                      );
+                    }
+                    return <Globe className="h-3.5 w-3.5" />;
+                  })()}
                   <span className="truncate font-mono">{meta?.domain || domainLabel}</span>
                 </div>
                 <div className="mt-1.5 text-sm font-semibold text-[#1D1B18]">

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  BadgeCheck,
   BarChart3,
   Camera,
   Check,
@@ -50,6 +51,7 @@ import type {
   SocialLink,
   SocialPlatform,
   ThemeId,
+  VerificationApplication,
 } from "@/lib/types";
 import {
   ANIMATION_OPTIONS,
@@ -91,6 +93,8 @@ import {
   SuggestionsTab,
 } from "./studio-tabs";
 import { CeoTagCard, MessagesTab, ToolsTab } from "./creator-hub-tabs";
+import { AutoFaviconBadge, detectPlatformFromUrl } from "./auto-favicon";
+import { VerificationApplicationModal } from "./verification-application-modal";
 
 type TabId =
   | "links"
@@ -150,6 +154,7 @@ export function DashboardEditor({
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
   const [previewLinkModal, setPreviewLinkModal] = useState<{
     url: string;
     title: string;
@@ -733,6 +738,60 @@ export function DashboardEditor({
     }
   };
 
+  const handleSubmitVerificationApp = async (app: VerificationApplication) => {
+    setExtData((prev) => ({
+      ...prev,
+      verificationApplication: app,
+      ceoTag: {
+        ...prev.ceoTag,
+        verificationRequested: true,
+        verificationNote: app.tiktokUrl,
+      },
+    }));
+
+    setProfile((prev) => ({
+      ...prev,
+      verification_requested: true,
+      verification_note: app.tiktokUrl,
+    }));
+
+    if (supabase) {
+      const { error } = await supabase.from("verification_applications").upsert(
+        {
+          user_id: profile.id,
+          full_name: app.fullName,
+          date_of_birth: app.dateOfBirth,
+          tiktok_url: app.tiktokUrl,
+          tiktok_followers: app.tiktokFollowers,
+          instagram_url: app.instagramUrl,
+          instagram_followers: app.instagramFollowers,
+          facebook_url: app.facebookUrl,
+          facebook_followers: app.facebookFollowers,
+          youtube_url: app.youtubeUrl,
+          youtube_subscribers: app.youtubeSubscribers,
+          reason: app.reason,
+          status: "pending",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" }
+      );
+      if (error) {
+        notify("Application saved locally — apply migration 0004 for cloud sync.");
+        return;
+      }
+      // Best-effort flag on profile without touching `verified`.
+      await supabase
+        .from("profiles")
+        .update({
+          verification_requested: true,
+          verification_note: app.tiktokUrl,
+        })
+        .eq("id", profile.id);
+    }
+
+    notify("Verification application submitted for review");
+  };
+
   const handleMessageSent = (msg: CreatorMessage) => {
     setExtData((prev) => ({ ...prev, messages: [msg, ...prev.messages] }));
     notify("New message received in your inbox");
@@ -914,6 +973,36 @@ export function DashboardEditor({
       <main className="mx-auto grid max-w-7xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px] lg:gap-10">
         {/* Left column: Editor */}
         <div className={mobileView === "preview" ? "hidden lg:block" : "block"}>
+          {profile.verified !== true && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#B6DDFB] bg-[#EFF8FF] px-4 py-3 text-xs text-[#0F4C75]">
+              <div className="flex items-center gap-2.5">
+                <BadgeCheck className="h-5 w-5 shrink-0 text-[#1D9BF0]" />
+                <div>
+                  <span className="font-semibold text-[#0F4C75]">
+                    {extData.verificationApplication?.status === "pending"
+                      ? "Blue verification badge application pending"
+                      : "Apply for the blue verification badge"}
+                  </span>
+                  <span className="ml-1.5 text-[#2C6B97]">
+                    {extData.verificationApplication?.status === "pending"
+                      ? "Under review by our team."
+                      : "Ages 14–18 with TikTok & 10k+ followers/subscribers."}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVerifyModalOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#1D9BF0] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#1788D4]"
+              >
+                <BadgeCheck className="h-3.5 w-3.5" />
+                {extData.verificationApplication?.status === "pending"
+                  ? "View / edit"
+                  : "Apply now"}
+              </button>
+            </div>
+          )}
+
           {/* LINKS TAB */}
           {tab === "links" && (
             <div className="space-y-5">
@@ -969,17 +1058,35 @@ export function DashboardEditor({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-[#5C554B]">
-                        Destination URL
+                      <label className="mb-1 flex items-center justify-between text-xs font-medium text-[#5C554B]">
+                        <span>Destination URL</span>
+                        {newUrl.trim() && (() => {
+                          const p = detectPlatformFromUrl(newUrl);
+                          return p ? (
+                            <span className="text-[11px] font-semibold text-[#1D3C2E]">
+                              Auto favicon: {p.label}
+                            </span>
+                          ) : null;
+                        })()}
                       </label>
-                      <input
-                        type="text"
-                        required
-                        value={newUrl}
-                        onChange={(e) => setNewUrl(e.target.value)}
-                        placeholder="https://example.com"
-                        className="w-full rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3.5 py-2 font-mono text-xs focus:border-[#1D3C2E] focus:bg-white focus:outline-none sm:text-sm"
-                      />
+                      <div className="flex items-center gap-2">
+                        {newUrl.trim() && (
+                          <AutoFaviconBadge
+                            url={newUrl}
+                            fallbackIcon={newIcon}
+                            size="sm"
+                            rounded="10px"
+                          />
+                        )}
+                        <input
+                          type="text"
+                          required
+                          value={newUrl}
+                          onChange={(e) => setNewUrl(e.target.value)}
+                          placeholder="https://facebook.com/yourpage"
+                          className="w-full rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3.5 py-2 font-mono text-xs focus:border-[#1D3C2E] focus:bg-white focus:outline-none sm:text-sm"
+                        />
+                      </div>
                     </div>
                     <div className="sm:col-span-2">
                       <label className="mb-1 block text-xs font-medium text-[#5C554B]">
@@ -1090,13 +1197,23 @@ export function DashboardEditor({
                                 placeholder="Title"
                                 className="rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3 py-2 text-sm focus:border-[#1D3C2E] focus:bg-white focus:outline-none"
                               />
-                              <input
-                                type="text"
-                                value={editUrl}
-                                onChange={(e) => setEditUrl(e.target.value)}
-                                placeholder="https://..."
-                                className="rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3 py-2 font-mono text-xs focus:border-[#1D3C2E] focus:bg-white focus:outline-none sm:text-sm"
-                              />
+                              <div className="flex items-center gap-2">
+                                {editUrl.trim() && (
+                                  <AutoFaviconBadge
+                                    url={editUrl}
+                                    fallbackIcon={editIcon}
+                                    size="sm"
+                                    rounded="10px"
+                                  />
+                                )}
+                                <input
+                                  type="text"
+                                  value={editUrl}
+                                  onChange={(e) => setEditUrl(e.target.value)}
+                                  placeholder="https://..."
+                                  className="w-full rounded-xl border border-[#D8CFC0] bg-[#FAF8F4] px-3 py-2 font-mono text-xs focus:border-[#1D3C2E] focus:bg-white focus:outline-none sm:text-sm"
+                                />
+                              </div>
                             </div>
                             <input
                               type="text"
@@ -1165,9 +1282,12 @@ export function DashboardEditor({
                                 </button>
                               </div>
 
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F0ECE2] text-[#2F5D46]">
-                                <LinkIcon name={link.icon} className="h-4 w-4" />
-                              </div>
+                              <AutoFaviconBadge
+                                url={link.url}
+                                fallbackIcon={link.icon}
+                                size="md"
+                                rounded="12px"
+                              />
 
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
@@ -1436,10 +1556,12 @@ export function DashboardEditor({
               <CeoTagCard
                 ceoTag={extData.ceoTag}
                 verifiedFromDb={profile.verified === true}
+                verificationApplication={extData.verificationApplication}
                 username={profile.username}
                 supabaseConfigured={supabaseConfigured}
                 onChange={(ceoTag) => setExtData((prev) => ({ ...prev, ceoTag }))}
                 onSaveToDb={handleSaveCeoTag}
+                onOpenVerificationApp={() => setVerifyModalOpen(true)}
                 notify={notify}
               />
 
@@ -1738,6 +1860,10 @@ export function DashboardEditor({
               }
               username={profile.username}
               verifiedFromDb={profile.verified === true}
+              verificationPending={
+                extData.verificationApplication?.status === "pending"
+              }
+              onOpenVerificationApp={() => setVerifyModalOpen(true)}
               notify={notify}
             />
           )}
@@ -2096,6 +2222,18 @@ export function DashboardEditor({
           themeId={profile.theme}
           buttonStyle={profile.button_style}
           themeOverrides={extData.themeOverrides}
+        />
+      )}
+
+      {verifyModalOpen && (
+        <VerificationApplicationModal
+          open={verifyModalOpen}
+          onClose={() => setVerifyModalOpen(false)}
+          existing={extData.verificationApplication}
+          defaultFullName={profile.display_name}
+          username={profile.username}
+          supabaseConfigured={supabaseConfigured}
+          onSubmitApplication={handleSubmitVerificationApp}
         />
       )}
     </div>

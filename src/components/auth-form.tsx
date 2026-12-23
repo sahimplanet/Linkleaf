@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { normalizeUsername, validateUsernameFormat } from "@/lib/validation";
+import { calculateAgeFromDob, validateTeenAge14to18 } from "@/lib/age-validation";
 
 interface AuthFormProps {
   mode: "login" | "signup";
@@ -29,6 +30,7 @@ export function AuthForm({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
   const [username, setUsername] = useState(normalizeUsername(initialHandle));
   const [usernameStatus, setUsernameStatus] = useState<{
     checking: boolean;
@@ -179,6 +181,11 @@ export function AuthForm({
           setError(effectiveUsernameStatus.reason ?? "Please choose an available handle.");
           return;
         }
+        const dobErr = validateTeenAge14to18(dateOfBirth);
+        if (dobErr) {
+          setError(dobErr);
+          return;
+        }
         if (password.length < 6) {
           setError("Password must be at least 6 characters.");
           return;
@@ -197,6 +204,7 @@ export function AuthForm({
             data: {
               username: cleanedHandle,
               display_name: displayName.trim() || cleanedHandle,
+              date_of_birth: dateOfBirth,
             },
           },
         });
@@ -358,6 +366,40 @@ export function AuthForm({
               placeholder="Amara Ochieng"
               className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2.5 text-sm text-[#1D1B18] placeholder:text-[#B4AB9E] focus:border-[#1D3C2E] focus:ring-2 focus:ring-[#A7E08E]/50 focus:outline-none"
             />
+          </div>
+
+          <div>
+            <label
+              htmlFor="dateOfBirth"
+              className="mb-1.5 block text-xs font-medium text-[#4B443B]"
+            >
+              Date of birth <span className="text-[#7A7165]">(must be 14–18 years old)</span>
+            </label>
+            <input
+              id="dateOfBirth"
+              name="dateOfBirth"
+              type="date"
+              required
+              value={dateOfBirth}
+              onChange={(e) => setDateOfBirth(e.target.value)}
+              className="w-full rounded-xl border border-[#D8CFC0] bg-white px-3.5 py-2.5 text-sm text-[#1D1B18] focus:border-[#1D3C2E] focus:ring-2 focus:ring-[#A7E08E]/50 focus:outline-none"
+            />
+            {dateOfBirth && (() => {
+              const age = calculateAgeFromDob(dateOfBirth);
+              if (age === null) return null;
+              const eligible = age >= 14 && age <= 18;
+              return (
+                <p
+                  className={`mt-1 text-xs ${
+                    eligible ? "text-emerald-700" : "text-red-700"
+                  }`}
+                >
+                  {eligible
+                    ? `Age ${age} — eligible to sign up`
+                    : `Age ${age} — accounts are strictly for ages 14 to 18`}
+                </p>
+              );
+            })()}
           </div>
         </>
       )}

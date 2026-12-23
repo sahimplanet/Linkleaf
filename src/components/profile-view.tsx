@@ -45,6 +45,7 @@ import { getInitials } from "@/lib/validation";
 import { LinkIcon, LinkleafLogo, SocialIcon } from "./icons";
 import { ShareModal } from "./share-modal";
 import { LinkPreviewModal } from "./link-preview-card";
+import { AutoFaviconBadge } from "./auto-favicon";
 
 interface ProfileViewProps {
   profile: Profile;
@@ -765,22 +766,14 @@ export function ProfileView({
                     }}
                     className="flex min-w-0 flex-1 items-center gap-3.5"
                   >
-                    <div
-                      className={`flex shrink-0 items-center justify-center transition-transform group-hover:scale-105 ${
-                        preview ? "h-9 w-9" : "h-10 w-10"
-                      }`}
-                      style={{
-                        borderRadius:
-                          profile.button_style === "pill" ? "9999px" : "10px",
-                        backgroundColor: theme.iconBg,
-                        color: theme.iconText,
-                      }}
-                    >
-                      <LinkIcon
-                        name={link.icon}
-                        className={preview ? "h-4 w-4" : "h-[18px] w-[18px]"}
-                      />
-                    </div>
+                    <AutoFaviconBadge
+                      url={link.url}
+                      fallbackIcon={link.icon}
+                      size={preview ? "sm" : "md"}
+                      rounded={profile.button_style === "pill" ? "9999px" : "10px"}
+                      defaultBg={theme.iconBg}
+                      defaultColor={theme.iconText}
+                    />
                     <div
                       className={`min-w-0 flex-1 ${
                         direction === "rtl" ? "text-right" : "text-left"

@@ -128,6 +128,7 @@ export function createDefaultExtendedData(
       verificationRequested: Boolean(profile?.verification_requested),
       verificationNote: profile?.verification_note || "",
     },
+    verificationApplication: null,
     suggestions: [],
     connectors: DEFAULT_CONNECTORS.map((c) => ({ ...c })),
     vizPrefs: {
@@ -174,6 +175,11 @@ export function loadExtendedData(
       scheduledPosts: Array.isArray(parsed.scheduledPosts) ? parsed.scheduledPosts : [],
       autoReplies: Array.isArray(parsed.autoReplies) ? parsed.autoReplies : [],
       ceoTag: { ...defaults.ceoTag, ...(parsed.ceoTag ?? {}) },
+      verificationApplication:
+        parsed.verificationApplication &&
+        typeof parsed.verificationApplication === "object"
+          ? parsed.verificationApplication
+          : null,
       suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
       connectors: mergedConnectors,
       vizPrefs: { ...defaults.vizPrefs, ...(parsed.vizPrefs ?? {}) },

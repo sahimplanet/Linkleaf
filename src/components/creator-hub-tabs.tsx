@@ -25,6 +25,7 @@ import type {
   CeoTagMeta,
   CreatorMessage,
   ScheduledPost,
+  VerificationApplication,
 } from "@/lib/types";
 import { generateId } from "@/lib/extended-store";
 import { isValidSafeUrl, normalizeUrl } from "@/lib/validation";
@@ -39,19 +40,23 @@ interface NotifyFn {
 export function CeoTagCard({
   ceoTag,
   verifiedFromDb,
+  verificationApplication,
   username,
   supabaseConfigured,
   onChange,
   onSaveToDb,
+  onOpenVerificationApp,
   notify,
 }: {
   ceoTag: CeoTagMeta;
   /** Authoritative `profiles.verified` value from the database */
   verifiedFromDb: boolean;
+  verificationApplication?: VerificationApplication | null;
   username: string;
   supabaseConfigured: boolean;
   onChange: (next: CeoTagMeta) => void;
   onSaveToDb?: (next: CeoTagMeta) => Promise<void>;
+  onOpenVerificationApp?: () => void;
   notify: NotifyFn;
 }) {
   const [saving, setSaving] = useState(false);
@@ -68,17 +73,8 @@ export function CeoTagCard({
     }
   };
 
-  const handleRequestVerification = async () => {
-    const next: CeoTagMeta = {
-      ...ceoTag,
-      verificationRequested: true,
-    };
-    onChange(next);
-    if (onSaveToDb) {
-      await onSaveToDb(next);
-    }
-    notify("Verification request submitted for review");
-  };
+  const hasPendingApp =
+    verificationApplication?.status === "pending" || ceoTag.verificationRequested;
 
   return (
     <div className="rounded-3xl border border-[#E5DDD0] bg-white p-6 shadow-xs">
@@ -107,7 +103,7 @@ export function CeoTagCard({
         ) : (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5DDD0] bg-[#F3F3F1] px-3 py-1 text-xs font-medium text-[#5A5F6D]">
             <BadgeCheck className="h-3.5 w-3.5 text-[#9AA0AC]" />
-            {ceoTag.verificationRequested ? "Verification pending" : "Not verified"}
+            {hasPendingApp ? "Verification pending" : "Not verified"}
           </span>
         )}
       </div>
@@ -218,23 +214,32 @@ export function CeoTagCard({
           {supabaseConfigured ? " (Supabase)" : ""}. Users cannot self-verify.
         </p>
         {!verifiedFromDb && (
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              value={ceoTag.verificationNote}
-              onChange={(e) =>
-                onChange({ ...ceoTag, verificationNote: e.target.value })
-              }
-              placeholder="Official domain or proof URL for verification"
-              className="flex-1 rounded-xl border border-[#D4D4CE] bg-white px-3 py-2 text-xs focus:border-[#1E2330] focus:outline-none"
-            />
+          <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs text-[#5A5F6D]">
+              {verificationApplication?.status === "pending" ? (
+                <span>
+                  Application submitted for{" "}
+                  <strong className="text-[#1E2330]">
+                    {verificationApplication.fullName}
+                  </strong>{" "}
+                  ({verificationApplication.submittedAt?.slice(0, 10) ?? "pending"}).
+                </span>
+              ) : (
+                <span>
+                  Requires ages 14–18, TikTok link, 10k+ followers/subscribers,
+                  and a short reason.
+                </span>
+              )}
+            </div>
             <button
               type="button"
-              onClick={handleRequestVerification}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#1E2330] bg-white px-4 py-2 text-xs font-semibold text-[#1E2330] hover:bg-[#1E2330] hover:text-white"
+              onClick={onOpenVerificationApp}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#1D9BF0] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#1788D4]"
             >
-              <BadgeCheck className="h-3.5 w-3.5 text-[#1D9BF0]" />
-              {ceoTag.verificationRequested ? "Update request" : "Get verified"}
+              <BadgeCheck className="h-3.5 w-3.5" />
+              {verificationApplication?.status === "pending"
+                ? "View / edit application"
+                : "Apply for blue badge"}
             </button>
           </div>
         )}
@@ -553,6 +558,8 @@ export function ToolsTab({
   onChangeReplies,
   username,
   verifiedFromDb,
+  verificationPending = false,
+  onOpenVerificationApp,
   notify,
 }: {
   audience: AudienceContact[];
@@ -563,6 +570,8 @@ export function ToolsTab({
   onChangeReplies: (next: AutoReplyRule[]) => void;
   username: string;
   verifiedFromDb: boolean;
+  verificationPending?: boolean;
+  onOpenVerificationApp?: () => void;
   notify: NotifyFn;
 }) {
   const [tool, setTool] = useState<"audience" | "planner" | "autoreply">("audience");
@@ -612,19 +621,21 @@ export function ToolsTab({
           </p>
         </div>
 
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
-            verifiedFromDb
-              ? "border-[#B6DDFB] bg-[#EFF8FF] text-[#0F4C75]"
-              : "border-[#E5DDD0] bg-white text-[#5A5F6D]"
-          }`}
-        >
-          <BadgeCheck
-            className="h-4 w-4"
-            style={{ color: verifiedFromDb ? "#1D9BF0" : "#9AA0AC" }}
-          />
-          {verifiedFromDb ? "Verified" : "Unverified"}
-        </span>
+        {verifiedFromDb ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B6DDFB] bg-[#EFF8FF] px-3 py-1 text-xs font-semibold text-[#0F4C75]">
+            <BadgeCheck className="h-4 w-4 text-[#1D9BF0]" />
+            Verified
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenVerificationApp}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#B6DDFB] bg-[#EFF8FF] px-3.5 py-1.5 text-xs font-semibold text-[#0F4C75] transition-colors hover:bg-[#DFF1FF]"
+          >
+            <BadgeCheck className="h-4 w-4 text-[#1D9BF0]" />
+            {verificationPending ? "Application pending" : "Apply for blue badge"}
+          </button>
+        )}
       </div>
 
       {/* Tool switcher cards (inspired by More/Tools screenshot) */}
